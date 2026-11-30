@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { HistoryRow } from './report';
-import { isPatch, liveDue, MAX_TRIES, newFindings, nextCandidate, supersededStreak } from './schedule';
+import { isPatch, liveDue, MAX_TRIES, newFindings, nextCandidate, releasesFailing, sleptStreak, supersededStreak } from './schedule';
 import type { CandidateState } from './schedule';
 
 const NOW = Date.parse('2026-10-28T12:00:00Z');
@@ -25,6 +25,28 @@ test('live checks are due daily, and at once when Claude Code or the router chan
   expect(liveDue([row(25, v, { full: false }), row(1, v)], v, NOW).due).toBe(true);
   // An unknown current version (claude missing from PATH) doesn't force a run.
   expect(liveDue(recent, {}, NOW).due).toBe(false);
+});
+
+test('a live run the Mac slept through does not count, and slept ticks in a row are counted', () => {
+  const v = { claudeCode: '2.1.300', router: '0.1.30' };
+  const slept: HistoryRow = { ...row(2, v, { full: true }), sleptMs: 5 * 3_600_000 };
+  expect(liveDue([row(30, v, { full: false }), slept], v, NOW)).toMatchObject({ due: true, full: true });
+  expect(sleptStreak([])).toBe(0);
+  expect(sleptStreak([row(50, v, { full: false }), slept, slept])).toBe(2);
+  expect(sleptStreak([slept, row(1, v, { full: false })])).toBe(0);
+  // Manual runs in between neither break nor extend the streak.
+  expect(sleptStreak([slept, { ...row(1, v), command: 'live' }])).toBe(1);
+});
+
+test('a release listing the Mac slept through is no evidence of an outage', () => {
+  // Two nights in a row the listing fails while the Mac sleeps: no clock starts, no alert.
+  expect(releasesFailing(undefined, NOW - 24 * 3_600_000, true)).toEqual({ since: undefined, overdue: false });
+  expect(releasesFailing(undefined, NOW, true)).toEqual({ since: undefined, overdue: false });
+  // Failures seen awake a day apart raise it; a slept one in between neither resets nor raises it.
+  const first = releasesFailing(undefined, NOW - 24 * 3_600_000, false);
+  expect(first).toEqual({ since: ago(24), overdue: false });
+  expect(releasesFailing(first.since, NOW, true)).toEqual({ since: ago(24), overdue: false });
+  expect(releasesFailing(first.since, NOW, false)).toEqual({ since: ago(24), overdue: true });
 });
 
 test('the overflow probes come back weekly', () => {

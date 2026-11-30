@@ -92,6 +92,11 @@ export function run(
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
+const WALL0 = Date.now();
+const AWAKE0 = performance.now();
+/** How long the Mac has slept since the canary started: performance.now() stops while it sleeps and Date.now() doesn't. */
+export const sleptSoFar = (): number => Math.max(0, Date.now() - WALL0 - (performance.now() - AWAKE0));
+
 /** Whether nothing listens on 127.0.0.1:`port`. */
 export function portFree(port: number): Promise<boolean> {
   return new Promise((done) => {

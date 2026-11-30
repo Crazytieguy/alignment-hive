@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { join } from 'node:path';
 import { TASKS, compareArms, ensureDocker, runBench } from './lib/bench';
 import { claudeVersion, runCells, runEditCell } from './lib/cells';
-import { DATA, DOWNLOADS, LIVE, LIVE_AUTH_DIR, REPO, RUNS, SANDBOXES, cachedCpaBinary, portFree, readJson, routerBinary, run, sleep, stamp, writeJsonAtomic } from './lib/env';
+import { DATA, DOWNLOADS, LIVE, LIVE_AUTH_DIR, REPO, RUNS, SANDBOXES, cachedCpaBinary, portFree, readJson, routerBinary, run, sleep, sleptSoFar, stamp, writeJsonAtomic } from './lib/env';
 import { changedGoFiles, judgePrompt, judgeRelease } from './lib/judge';
 import type { JudgeDecision } from './lib/judge';
 import { discoverModels, isFamilyCheck, liveTarget, parseMiniToml, routerHealth, runProbes } from './lib/probes';
@@ -23,10 +23,16 @@ import { Recorder, appendHistory, readHistory, renderMarkdown } from './lib/repo
 import type { CandidateVerdict, Check, RunReport, Tier } from './lib/report';
 import { credentialPrecheck, familyPrecheck, geminiKeyPrecheck, livePorts, startSandbox, sweepSandboxes } from './lib/sandbox';
 import type { FamilyLogins, GeminiUse, Sandbox } from './lib/sandbox';
-import { MAX_TRIES, MIN_AGE_DAYS, SUPERSEDED_LIMIT, isPatch, liveDue, newFindings, nextCandidate, supersededStreak } from './lib/schedule';
+import { MAX_TRIES, MIN_AGE_DAYS, SLEEP_TOLERANCE_MS, SLEPT_LIMIT, SUPERSEDED_LIMIT, isPatch, liveDue, newFindings, nextCandidate, releasesFailing, sleptStreak, supersededStreak } from './lib/schedule';
 import type { CandidateEntry, CandidateState, Finding, SessionLog } from './lib/schedule';
 import { auditSource, compareVersions, downloadCpa, downloadSource, listReleases, pickCandidate, pinnedVersion } from './lib/upstream';
 import type { Release } from './lib/upstream';
+
+/** How long the Mac has slept during this run, once that is long enough that its failures can't be trusted. */
+function sleptLong(): number | undefined {
+  const ms = sleptSoFar();
+  return ms > SLEEP_TOLERANCE_MS ? Math.round(ms) : undefined;
+}
 
 /** A precheck skip that should clear by itself (the expiry window) raises attention only after this long. */
 const SKIP_GRACE_DAYS = 3;
@@ -278,13 +284,21 @@ async function candidateTier(report: RunReport, rec: Recorder, opts: { version: 
   const state = readJson<CandidateState>(CANDIDATES, {});
   const seen = state[version];
   const settle = (verdict: CandidateVerdict, reason: string, extra: Partial<CandidateEntry> = {}) => {
+    // Sleep fails what was in flight, so a failure from a run the Mac slept through is retried without using up a try.
+    const freeRetry = sleptLong() !== undefined && (verdict === 'fail' || verdict === 'inconclusive');
+    if (freeRetry) {
+      verdict = 'inconclusive';
+      reason = `retried without using a try, as the Mac slept during the run (${reason})`;
+      // Keep the last real try's regressions, so sleep can't confirm a 'fail' on the next one.
+      extra = { ...extra, regressions: seen?.regressions };
+    }
     report.candidate = { version, verdict, reason };
     const skipped = verdict === 'skipped';
     state[version] = {
       verdict,
       reason,
       at: report.startedAt,
-      tries: (seen?.tries ?? 0) + (skipped ? 0 : 1),
+      tries: (seen?.tries ?? 0) + (skipped || freeRetry ? 0 : 1),
       report: report.dir,
       firstSkippedAt: skipped ? (seen?.firstSkippedAt ?? report.startedAt) : undefined,
       regressions: skipped ? seen?.regressions : undefined,
@@ -471,9 +485,9 @@ async function planTick(now: number): Promise<Plan> {
     } catch (e) {
       const error = `listing CLIProxyAPI releases failed: ${(e instanceof Error ? e.message : String(e)).slice(0, 160)}`;
       why.push(error);
-      const since = readJson<{ since: string }>(RELEASES_FAILING, { since: new Date(now).toISOString() }).since;
-      writeJsonAtomic(RELEASES_FAILING, { since });
-      if (now - Date.parse(since) >= DAY) releasesError = `${error} (failing since ${since.slice(0, 16)})`;
+      const failing = releasesFailing(readJson<{ since?: string }>(RELEASES_FAILING, {}).since, now, sleptLong() !== undefined);
+      if (failing.since) writeJsonAtomic(RELEASES_FAILING, { since: failing.since });
+      if (failing.overdue) releasesError = `${error} (failing since ${failing.since!.slice(0, 16)})`;
     }
   }
   const sweep = existsSync(SANDBOXES) && readdirSync(SANDBOXES).length > 0;
@@ -523,10 +537,12 @@ function prune(state: CandidateState, pinned: string, now: number): void {
 }
 
 /** What the run found for a hand-off session, each with a key that stays put while the finding does. */
+// What sleep itself causes (live failures, errors, Docker not starting) isn't handed off; the next tick tries again.
 function findingsOf(report: RunReport, rec: Recorder): Array<Finding> {
   const out: Array<Finding> = [];
+  const slept = report.sleptMs !== undefined;
   const liveFails = rec.failures('live').map((c: Check) => c.name).sort();
-  if (liveFails.length) out.push({ key: `live:${liveFails.join(',')}`, text: `live checks failed: ${liveFails.join(', ')}` });
+  if (liveFails.length && !slept) out.push({ key: `live:${liveFails.join(',')}`, text: `live checks failed: ${liveFails.join(', ')}` });
   const sweep = rec.checks.find((c) => c.name === 'sandbox-sweep' && c.status !== 'pass');
   if (sweep) out.push({ key: 'sweep', text: `a previous run left sandboxes behind: ${sweep.detail}` });
   const cand = report.candidate;
@@ -550,11 +566,13 @@ function findingsOf(report: RunReport, rec: Recorder): Array<Finding> {
     }
   }
   // Candidates that needed the bench stay inconclusive, and a newer release restarts their tries, so this can stall the pin unseen.
-  if (rec.checks.some((c) => c.name === 'docker')) out.push({ key: 'docker', text: "Docker didn't start, so candidates can't get the bench" });
+  if (rec.checks.some((c) => c.name === 'docker') && !slept) out.push({ key: 'docker', text: "Docker didn't start, so candidates can't get the bench" });
   const releases = rec.checks.find((c) => c.name === 'releases' && c.status === 'fail');
   if (releases) out.push({ key: 'releases', text: `candidates have stopped: ${releases.detail}` });
   if (report.command === 'bench') out.push({ key: `bench:${report.dir}`, text: 'bench run finished' });
-  if (report.error) out.push({ key: `error:${report.error.split('\n')[0]}`, text: `canary error: ${report.error.split('\n')[0]}` });
+  if (report.error && !slept) out.push({ key: `error:${report.error.split('\n')[0]}`, text: `canary error: ${report.error.split('\n')[0]}` });
+  const sleptTicks = slept && report.command === 'tick' ? sleptStreak(readHistory()) + 1 : 0;
+  if (sleptTicks >= SLEPT_LIMIT) out.push({ key: 'slept-streak', text: `the Mac slept through the last ${sleptTicks} ticks, so the canary has checked nothing since they started` });
   return out;
 }
 
@@ -602,6 +620,7 @@ async function runCommand(): Promise<number> {
   } catch (e) {
     report.error = e instanceof Error ? (e.stack ?? e.message) : String(e);
   }
+  report.sleptMs = sleptLong();
   const findings = findingsOf(report, rec);
   report.attention = findings.map((f) => f.text);
   let notify = findings;

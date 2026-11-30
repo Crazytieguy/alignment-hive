@@ -45,9 +45,11 @@ export type RunReport = {
   candidate?: { version: string; verdict: CandidateVerdict; reason: string };
   /** Set when the live tier ran; `full` when it included the overflow probes. */
   live?: { full: boolean };
-  /** Set when a Claude session should look: any live failure, a candidate verdict, or a canary error. */
+  /** Set when a Claude session should look: any live failure, a candidate verdict, or a canary error (not what sleep caused). */
   attention: Array<string>;
   error?: string;
+  /** How long the Mac slept during the run, when long enough that its failures can't be trusted (SLEEP_TOLERANCE_MS). */
+  sleptMs?: number;
 };
 
 export class Recorder {
@@ -80,6 +82,8 @@ export class Recorder {
   }
 }
 
+export const formatSleep = (ms: number): string => (ms < 3_600_000 ? `${Math.round(ms / 60_000)} min` : `${(ms / 3_600_000).toFixed(1)} h`);
+
 const icon = { pass: '✓', warn: '⚠', fail: '✗', skip: '–' };
 
 export function renderMarkdown(r: RunReport): string {
@@ -92,6 +96,13 @@ export function renderMarkdown(r: RunReport): string {
     `Live router log: \`${LIVE_ROUTER_LOG}\``,
     '',
   );
+  if (r.sleptMs) {
+    lines.push(
+      `**The Mac slept for ${formatSleep(r.sleptMs)} during this run.** Requests in flight time out or are reset on waking, so live ` +
+        'failures, errors and an unsettled candidate are not handed off, and the next tick runs the checks again.',
+      '',
+    );
+  }
   if (r.error) lines.push(`**Canary error:** ${r.error}`, '');
   if (r.candidate) lines.push(`**Candidate ${r.candidate.version}: ${r.candidate.verdict}.** ${r.candidate.reason}`, '');
   lines.push(r.attention.length ? '**Needs attention:**' : 'Nothing needs attention.');
@@ -116,6 +127,7 @@ export function appendHistory(r: RunReport): void {
     live: r.live,
     attention: r.attention,
     error: r.error,
+    sleptMs: r.sleptMs,
     checks: r.checks.map((c) => ({ tier: c.tier, target: c.target, name: c.name, status: c.status, metrics: c.metrics })),
   };
   appendFileSync(HISTORY, JSON.stringify(row) + '\n');
@@ -127,6 +139,7 @@ export type HistoryRow = {
   versions: RunReport['versions'];
   live?: RunReport['live'];
   attention: Array<string>;
+  sleptMs?: number;
   checks: Array<Pick<Check, 'tier' | 'target' | 'name' | 'status' | 'metrics'>>;
 };
 
@@ -141,7 +154,7 @@ export function readHistory(): Array<HistoryRow> {
 /** Median of a metric on live checks named `name` over the last `days` days, or undefined with fewer than 3 points. */
 export function historicalMedian(name: string, metric: string, days = 14, now = Date.now()): number | undefined {
   const xs = readHistory()
-    .filter((h) => now - Date.parse(h.at) < days * 86_400_000)
+    .filter((h) => !h.sleptMs && now - Date.parse(h.at) < days * 86_400_000)
     .flatMap((h) => h.checks.filter((c) => c.tier === 'live' && c.name === name && c.metrics?.[metric] !== undefined))
     .map((c) => c.metrics![metric]!)
     .sort((a, b) => a - b);

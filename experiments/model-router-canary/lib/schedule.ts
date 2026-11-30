@@ -23,6 +23,10 @@ export const RETRY_AFTER_HOURS = 6;
 export const MAX_TRIES = 3;
 /** This many superseded candidates in a row means the pin has stopped following upstream, which a session should hear about. */
 export const SUPERSEDED_LIMIT = 3;
+/** More sleep than this during a run (clock adjustments are far smaller) means its failures can't be trusted. */
+export const SLEEP_TOLERANCE_MS = 60_000;
+/** This many ticks in a row that slept means the canary has stopped checking anything, which a session should hear about. */
+export const SLEPT_LIMIT = 3;
 /** The same finding starts at most one Claude session in this window. */
 export const REPEAT_AFTER_HOURS = 24;
 
@@ -50,7 +54,8 @@ export function liveDue(
   versions: { claudeCode?: string; router?: string },
   now: number,
 ): { due: boolean; full: boolean; why: string } {
-  const lives = history.filter((h) => h.live);
+  // A run the Mac slept through checked nothing; the next tick runs the checks again.
+  const lives = history.filter((h) => h.live && !h.sleptMs);
   const last = lives.at(-1);
   const lastFull = lives.filter((h) => h.live!.full).at(-1);
   const full = !lastFull || now - Date.parse(lastFull.at) >= FULL_EVERY_DAYS * DAY;
@@ -105,6 +110,23 @@ export function supersededStreak(state: CandidateState, pinned: string): number 
     .sort(([a], [b]) => compareVersions(b, a));
   const i = decided.findIndex(([, e]) => e.verdict !== 'superseded');
   return i === -1 ? decided.length : i;
+}
+
+/**
+ * When listing releases started failing, and whether that was a day ago. A listing the Mac slept through is no evidence
+ * of an outage, so it neither starts the clock nor raises the alert.
+ */
+export function releasesFailing(since: string | undefined, now: number, slept: boolean): { since?: string; overdue: boolean } {
+  if (slept) return { since, overdue: false };
+  const start = since ?? new Date(now).toISOString();
+  return { since: start, overdue: now - Date.parse(start) >= DAY };
+}
+
+/** How many ticks in a row, newest first, the Mac slept through. */
+export function sleptStreak(history: Array<HistoryRow>): number {
+  const ticks = history.filter((h) => h.command === 'tick');
+  const i = ticks.findLastIndex((h) => !h.sleptMs);
+  return ticks.length - 1 - i;
 }
 
 /** Same major and minor as the pin: upstream ships nearly every change as a patch release. */

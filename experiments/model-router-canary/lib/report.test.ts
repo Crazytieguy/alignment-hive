@@ -25,3 +25,10 @@ test('failures filter by tier, and the report lists every check', () => {
   expect(md).toContain('| candidate | candidate | tool-replay | x |');
   expect(md).toContain('ok \\| fine');
 });
+
+test('a run the Mac slept through says so above the checks', () => {
+  const report: RunReport = { startedAt: '2026-11-30T12:02:10Z', dir: '/tmp/x', command: 'tick', versions: {}, checks: [], attention: [], sleptMs: 5.3 * 3_600_000 };
+  expect(renderMarkdown(report)).toContain('**The Mac slept for 5.3 h during this run.**');
+  expect(renderMarkdown({ ...report, sleptMs: 90_000 })).toContain('**The Mac slept for 2 min during this run.**');
+  expect(renderMarkdown({ ...report, sleptMs: undefined })).not.toContain('slept');
+});

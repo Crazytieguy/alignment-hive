@@ -11,6 +11,8 @@ launchd starts `run.sh` daily at **04:00 local time**. If the laptop sleeps thro
 - **The live checks** when a day has elapsed or Claude Code or the router has changed version. Updates are checked at the next nightly tick, not immediately. Once a week they add the context-overflow probes, requests of about 1.2M tokens.
 - **A candidate** when the newest CLIProxyAPI release above the pin is at least 4 days old and hasn't been evaluated. Upstream ships about nine releases a week and fixes most regressions it ships within three days, never by pulling the release. Once a newer release has aged, older ones are passed over. An inconclusive candidate becomes eligible for retry six hours later, up to three times; scheduled retries wait until the next nightly tick.
 
+launchd can fire a missed 04:00 run in a dark wake, seconds before the Mac sleeps again, so a run may sleep for hours and every request in flight then fails. A run that slept more than a minute hands off none of the failures this causes, doesn't use up a candidate try, and counts toward neither the daily live run nor the latency baseline. Three slept ticks in a row are a finding of their own.
+
 When a run finds something, `run.sh` starts a background Claude Code session (`claude --bg --name model-router-canary`) in this repository, in auto mode, with the report and `session-prompt.md`. The session fixes a live regression, re-pins to a passing candidate (or works around a failing one, or reports it upstream), or fixes the canary. The same finding starts at most one session a day; a quiet run starts none and spends no Claude quota.
 
 ## What a run checks
