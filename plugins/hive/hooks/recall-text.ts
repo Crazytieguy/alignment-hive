@@ -639,8 +639,13 @@ It returns the entries that bear on what you describe: the user's instructions a
     },
     required: ['about'],
   },
-  // In the prompt's tool list: its description is what gets it called.
+  // In the prompt's tool list: its description is what gets it called, so the when-to-call guidance stays there; the
+  // `whenToUse` trait is read only for a deferred tool's listing line.
   isDeferred: false,
+  // Calls may run side by side. Not `isReadOnly`: reaching the local server can run bootstrap.sh, which may download the
+  // CLI and relink ~/.local/bin/hive.
+  isConcurrencySafe: true as const,
+  title: 'hive recall',
 })
 
 /** What the recall tool answers when recall found no entry. */

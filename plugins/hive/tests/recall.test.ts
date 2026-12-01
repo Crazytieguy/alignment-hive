@@ -1,4 +1,4 @@
-import type { On } from 'claude-code'
+import type { On, RegisteredToolSpec } from 'claude-code'
 import { describe, expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
@@ -75,9 +75,9 @@ function world(on: On, { isSolMissing = false } = {}) {
   on('session.id', async () => ({ value: SESSION }))
   on('session.root', async () => ({ value: '/tmp/project' }))
   on('session.messages', async () => ({ value: state.messages }) as never)
-  const registered: Array<{ name: string; isDeferred?: boolean }> = []
+  const registered: Array<RegisteredToolSpec> = []
   on('tool.register', async (_$, e) => {
-    registered.push(e as never)
+    registered.push(e)
     return { value: undefined } as never
   })
   on('tool.call', { tool: 'ArtifactComments' }, async () => ({ result: state.comments, text: state.comments }) as never)
@@ -459,10 +459,10 @@ describe('the recall tool', () => {
     expect(registered).toEqual([])
   })
 
-  test('on: listed in the prompt, not behind ToolSearch', { options: { recall: true } }, async ($, on) => {
+  test('on: listed in the prompt, not behind ToolSearch, and concurrency-safe', { options: { recall: true } }, async ($, on) => {
     const { registered } = world(on)
     await start($)
-    expect(registered.map(s => [s.name, s.isDeferred])).toEqual([['recall', false]])
+    expect(registered.map(s => [s.name, s.isDeferred, s.isConcurrencySafe])).toEqual([['recall', false, true]])
   })
 
   test('automatic recall alone: not listed, and a call is not answered by recall', { options: { automaticRecall: true } }, async ($, on) => {

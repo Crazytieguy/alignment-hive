@@ -57,6 +57,11 @@ export const register: Register = (on) => {
         },
         required: ['session', 'round', 'data', 'cwd'],
       },
+      // `hive debrief view` only reads (the round's debrief.md, READMEs, the session's prompts) and the readers are model
+      // calls: nothing is written.
+      isReadOnly: true,
+      isConcurrencySafe: true,
+      title: 'debrief reader check',
     })
     return next(e)
   })
