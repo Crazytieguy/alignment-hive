@@ -23,18 +23,38 @@ type Answer = { isAnswered: true; text: string } | { isAnswered: false; reason: 
 const SENTENCE: Answer = { isAnswered: true, text: 'A short summary.' }
 const ABORTED: Answer = { isAnswered: false, reason: 'aborted' }
 
-/** The engine beneath tldr; summary requests are answered in turn from `answers`, the last one repeating. */
-function fakeEngine(on: On, answers: Answer[] = [SENTENCE]) {
+/**
+ * The engine beneath tldr; summary requests are answered in turn from `answers`, the last one repeating.
+ * Summaries written to last with the transcript are tracked in `kept`, refused past `keepAtMost` as the engine does.
+ * `rewind(id)` takes a summary away as a rewind past the turn that kept it does, until it is written again.
+ */
+function fakeEngine(on: On, answers: Answer[] = [SENTENCE], { keepAtMost = 256, store = new Map<string, unknown>() } = {}) {
   const clock = mock.clock(on)
   let asked = 0
-  const store = new Map<string, unknown>()
+  const kept = new Set<string>()
+  const rewound = new Set<string>()
+  on('state.get', { plugin: 'tldr', key: 'line' }, async (_$, e, next) => {
+    const held = await next(e)
+    return rewound.has(e.id) && held.value ? { value: { ...held.value, value: undefined } } : held
+  })
+  on('state.set', { plugin: 'tldr', key: 'line' }, async (_$, e, next) => {
+    rewound.delete(e.id)
+    if (!e.lasts) kept.delete(e.id)
+    else if (!kept.has(e.id) && kept.size >= keepAtMost) return { deny: 'a plugin keeps at most ' + keepAtMost + ' values' } as never
+    else kept.add(e.id)
+    return next(e)
+  })
   on('session.start', async (_$, e) => ({ cwd: e.cwd }))
-  on('session.id', async () => ({ value: 'abc' }))
   on('store.get', async (_$, e) => ({ value: store.get(e.key) }) as never)
   on('store.set', async (_$, e) => {
     store.set(e.key, e.value)
     return { value: undefined } as never
   })
+  on('store.delete', async (_$, e) => {
+    store.delete(e.key)
+    return { value: undefined } as never
+  })
+  on('store.keys', async () => ({ value: [...store.keys()] }) as never)
   on('command.register', async () => ({ value: undefined }) as never)
   on('ui.log', async () => ({ value: undefined }) as never)
   on('turn.start', async (_$, e) => ({ turnId: e.turnId }) as never)
@@ -44,7 +64,7 @@ function fakeEngine(on: On, answers: Answer[] = [SENTENCE]) {
     const answer = answers[Math.min(asked++, answers.length - 1)]!
     return { value: { ...answer, usage: { input_tokens: 1, output_tokens: 1 } } } as never
   })
-  return { clock, asked: () => asked }
+  return { clock, asked: () => asked, kept, rewind: (id: string) => rewound.add(id) }
 }
 
 const draw = (requestId: string) => ({
@@ -135,4 +155,38 @@ test('a block whose answer was empty is summarized again on a redraw a minute la
   expect(await eventually(engine.clock, () => ui.find({ type: 'Markdown', text: SUMMARY }))).toBeDefined()
   expect(engine.asked()).toBe(2)
   await ui.unmount()
+})
+
+test('a summary a rewind takes away is sent again, not left summarizing', async ($, on) => {
+  const engine = fakeEngine(on)
+  const first = await drawFinished($, 'r11')
+  expect(await eventually(engine.clock, () => first.find({ type: 'Markdown', text: SUMMARY }))).toBeDefined()
+  await first.unmount()
+  engine.rewind('r11')
+  const ui = await $.ui.mount(draw('r11'))
+  expect(await eventually(engine.clock, () => ui.find({ type: 'Markdown', text: SUMMARY }))).toBeDefined()
+  expect(engine.asked()).toBe(2)
+  await ui.unmount()
+})
+
+test("past the engine's limit the oldest kept summary is let go, still drawn this session", async ($, on) => {
+  const engine = fakeEngine(on, [SENTENCE], { keepAtMost: 2 })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true } as never)
+  await finishTurn($, 't10')
+  const uis = []
+  for (const id of ['r10a', 'r10b', 'r10c']) {
+    const ui = await $.ui.mount(draw(id))
+    expect(await eventually(engine.clock, () => ui.find({ type: 'Markdown', text: SUMMARY }))).toBeDefined()
+    uis.push(ui)
+  }
+  expect([...engine.kept]).toEqual(['r10b', 'r10c'])
+  expect(await uis[0]!.find({ type: 'Markdown', text: SUMMARY })).toBeDefined()
+  for (const ui of uis) await ui.unmount()
+})
+
+test('summaries the store kept by session id before are cleared at start', async ($, on) => {
+  const store = new Map<string, unknown>([['s/abc', { r1: 'A summary.' }], ['sessions', ['abc']], ['enabled', true], ['learned', true]])
+  fakeEngine(on, [SENTENCE], { store })
+  await $.session.start({ cwd: '/tmp/project', surface: 'terminal', isInteractive: true } as never)
+  expect([...store.keys()].sort()).toEqual(['enabled', 'learned'])
 })

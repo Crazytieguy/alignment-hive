@@ -3,7 +3,7 @@ declare module 'claude-code' {
     'tldr': {
       /** Collapsing on (mirrors $.store 'enabled', which persists across sessions). */
       isOn: boolean
-      /** By message id: the TL;DR, '' while none. */
+      /** By message id: the TL;DR, '' while none; a summary (not a failure) is kept with the transcript. */
       line: StateFamily<string>
       /** By message id: the person pressed [ more ]. */
       isExpanded: StateFamily<boolean>

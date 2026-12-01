@@ -17,17 +17,22 @@ const SEND_AFTER_MS = 250 // past the render that asked: a call sent while its r
 const TRIES = 3 // an aborted call is sent again, drawn as summarizing meanwhile, before it shows as failed
 const ABORT_RETRY_MS = 1_000
 const MAX_RUNNING = 3
-const KEEP_PER_SESSION = 200
-const KEEP_SESSIONS = 20
 
 // Module state starts over on every reload; $.state and $.store survive it.
-const started = new Set<string>() // ids queued, in flight or summarized this load
+const started = new Set<string>() // ids queued or in flight; a summary that came back is in `line`, which a rewind can take away
 const order: string[] = [] // long blocks in the order first drawn, for /tldr more|less
 const drawnBefore = new Set<string>() // long blocks first drawn before this load's first turn: left alone
 let hasTurnStarted = false
 const queue: (() => Promise<void>)[] = []
 let running = 0
-let saving: Promise<void> = Promise.resolve()
+// Ids of summaries kept with the transcript, oldest first, so a write past the engine's 256-value limit
+// lets the oldest go. Rebuilt from the engine's restores on a resume; empty after a reload.
+const kept = new Set<string>()
+
+function keep(id: string) {
+  kept.delete(id)
+  kept.add(id)
+}
 
 function pump() {
   while (running < MAX_RUNNING && queue.length) {
@@ -40,19 +45,21 @@ function pump() {
   }
 }
 
-async function save($: EngineInterface, id: string, t: string) {
-  const sid = await $.session.id() // looked up per save: /clear starts a new session
-  const saved = ((await $.store.get('s/' + sid)) ?? {}) as Record<string, string>
-  saved[id] = t
-  const keys = Object.keys(saved)
-  for (const k of keys.slice(0, Math.max(0, keys.length - KEEP_PER_SESSION))) delete saved[k]
-  await $.store.set('s/' + sid, saved)
-  const index = ((await $.store.get('sessions')) ?? []) as string[]
-  if (!index.includes(sid)) {
-    index.push(sid)
-    while (index.length > KEEP_SESSIONS) await $.store.delete('s/' + index.shift())
-    await $.store.set('sessions', index)
+/** A summary, kept with the conversation; a failure is written for this session only, to be tried again. */
+async function setLine($: EngineInterface, id: string, t: string) {
+  const me = memberOf(line, { requestId: id })
+  while (!t.startsWith(FAIL)) {
+    try {
+      await update($, me, () => t, { lasts: 'transcript' })
+      return keep(id)
+    } catch {
+      const [oldest] = kept
+      if (oldest === undefined) break // nothing of ours to let go: drawn now, summarized again after a resume
+      kept.delete(oldest)
+      await update($, memberOf(line, { requestId: oldest }), v => v) // written without lasts, it stops coming back
+    }
   }
+  await update($, me, () => t)
 }
 
 async function summarize($: EngineInterface, id: string, text: string, tries: number) {
@@ -75,15 +82,10 @@ async function summarize($: EngineInterface, id: string, text: string, tries: nu
   } catch (err) {
     t = FAIL + 'refused: ' + String(err) // the engine refused to send it (a blocked model, say)
   }
-  await update($, memberOf(line, { requestId: id }), () => t)
+  await setLine($, id, t)
   await $.ui.log(`tldr ${id}: ${t}`, { to: 'debug' })
-  if (t.startsWith(FAIL)) {
-    $.clock.after(RETRY_MS, () => started.delete(id))
-    return
-  }
-  // Serialized read-modify-writes; a failed save must not stall the ones after it.
-  saving = saving.then(() => save($, id, t)).catch(() => {})
-  await saving
+  if (t.startsWith(FAIL)) $.clock.after(RETRY_MS, () => started.delete(id))
+  else started.delete(id) // a rewind that takes the summary away has the block summarized again
 }
 
 function enqueue($: EngineInterface, id: string, text: string, tries: number) {
@@ -124,8 +126,20 @@ export const register: Register = on => {
     const learned = (await $.store.get('learned')) === true
     await update($, isLearned, () => learned)
     await $.command.register({ name: 'tldr', description: 'Collapse long replies to one sentence: /tldr toggles; on, off, more, less' })
-    const saved = ((await $.store.get('s/' + (await $.session.id()))) ?? {}) as Record<string, string>
-    for (const [id, t] of Object.entries(saved)) await update($, memberOf(line, { requestId: id }), () => t)
+    // Summaries were kept in the store by session id up to 0.1.9; they live in the transcript now.
+    for (const key of await $.store.keys()) if (key === 'sessions' || key.startsWith('s/')) await $.store.delete(key)
+    return next(e)
+  })
+
+  // A kept summary coming back (resume, fork, rewind) is the engine's write.
+  on('state.set', { plugin: 'tldr', key: 'line' }, async ($, e, next) => {
+    if (next.origin.plugin === 'engine' && e.lasts) keep(e.id)
+    return next(e)
+  })
+
+  // A resume inside the process swaps in another conversation, whose kept summaries come back after this.
+  on('session.end', async ($, e, next) => {
+    kept.clear()
     return next(e)
   })
 
