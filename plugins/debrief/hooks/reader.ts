@@ -15,6 +15,21 @@ A question worth noting is one that stops you from understanding what a passage 
 
 Mark each question "blocks" (you can't follow or judge the passage without it) or "nags" (you can follow, but it bothers you). Reply with JSON only: {"questions": [{"item": <item number, 0 for the top of the page>, "piece": <0 for the item's heading and summary, else the body piece number>, "quote": "<the words that raised it>", "question": "<your question>", "severity": "blocks" | "nags"}]}, or {"questions": []} when nothing gets in your way.`
 
+// The reply's shape as structured output, so a reader that takes it answers in JSON by construction. BRIEF still
+// states the shape: where the provider takes no schema (Bedrock, Vertex) the request goes without it.
+const QUESTIONS_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['questions'],
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['item', 'piece', 'quote', 'question', 'severity'],
+        properties: { item: { type: 'integer' }, piece: { type: 'integer' }, quote: { type: 'string' }, question: { type: 'string' }, severity: { type: 'string', enum: ['blocks', 'nags'] } },
+      },
+    },
+  },
+}
+
 interface Question { item: number; piece: number; quote: string; question: string; severity: string }
 interface View {
   readmes: Array<{ path: string; text: string }>
@@ -23,7 +38,7 @@ interface View {
   items: Array<{ id: string; section: string; heading: string; lede?: string; isJudgementCall: boolean; isLowerPriority: boolean; pieces: Array<string> }>
 }
 
-/** The reply's questions, or null when it is not the JSON asked for (cut off at the token cap, say). */
+/** The reply's questions, or null when it is not the JSON asked for (cut off at the token cap, say, or wrapped in prose by a reader the schema didn't reach). */
 function parseQuestions(text: string): Array<Question> | null {
   const start = text.indexOf('{'), end = text.lastIndexOf('}')
   if (start < 0 || end < start) return null
@@ -79,16 +94,16 @@ export const register: Register = (on) => {
       if (inFlight >= MAX_IN_FLIGHT) await new Promise<void>((resolve) => waiting.push(resolve))
       inFlight++, calls++
       try {
-        // One retry: a reply cut off or not the JSON asked for usually comes back whole the second time.
+        // One retry: a reply cut off or unreadable, or a failed call, usually comes good the second time.
         let reason = ''
         for (let attempt = 0; attempt < 2; attempt++) {
           let r
           // The engine refuses to send for a model it blocks, which no retry changes.
-          try { r = await $.model.complete({ model: input.model || DEFAULT_MODEL, prompt, maxTokens: 4000, timeoutMs: 180000 }) }
+          try { r = await $.model.complete({ model: input.model || DEFAULT_MODEL, prompt, schema: QUESTIONS_SCHEMA, maxTokens: 4000, timeoutMs: 180000 }) }
           catch (err) { reason = `refused: ${String(err)}`; break }
           const questions = r.isAnswered ? parseQuestions(r.text) : null
           if (questions !== null) return questions
-          reason = r.isAnswered ? 'unreadable reply' : r.reason
+          reason = r.isAnswered ? 'unreadable reply' : r.reason === 'api-error' ? `api-error ${r.status ?? 'no response'} ${r.error}` : r.reason
         }
         failures.push(`${what}: ${reason}`)
         return []
