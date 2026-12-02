@@ -22,6 +22,22 @@
 //! The Codex and xAI wire shapes and the client behavior were measured
 //! against Claude Code 2.1.220 and `CLIProxyAPI` 7.2.92; a version change on
 //! either side is a retest trigger.
+//!
+//! Client side, last retested on Claude Code 2.1.334 (2026-12-02) on a
+//! session replaying earlier thinking: the rewritten message still goes
+//! straight to reactive compaction under both wirings, before 2.1.334's
+//! replayed-thinking probe (which re-sends an unrecognized 400 or 422, then
+//! again without the earlier thinking) can run. 2.1.334 also compacts on
+//! Codex's raw phrase, but not on Meta's, and older and other
+//! Anthropic-protocol clients still need the rewrite, so it stays. The probe
+//! only runs under the base-URL wiring (Claude Code treats the proxy
+//! wiring's `api.anthropic.com` as first party), and stops once one of that
+//! model's thinking-replaying requests succeeds (until `/clear`, a resume
+//! or a few other resets). Until then each such request that fails costs
+//! up to two extra sends: an injected persistent 400 took eight sends with
+//! the probe and six without it, while a 400 that rejected only the replayed
+//! thinking recovered on the stripped resend, so setup leaves
+//! `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE` unset.
 
 use bytes::Bytes;
 use serde_json::Value;
