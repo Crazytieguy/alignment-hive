@@ -3,6 +3,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { SessionMetaSchema, parseTranscript, sessionSummary } from '@alignment-hive/session-data';
+import { gitleaksRef } from '../lib/sanitizer-stamp';
 import { buildSessionMeta } from '../lib/session-format';
 import { statePaths } from '../lib/config';
 import { hive } from '../lib/messages';
@@ -146,6 +147,14 @@ describe('readParseableRunBlobs', () => {
   });
 });
 
+test("the sanitizer stamp names the rules' gitleaks commit abbreviated, a tag or branch whole", () => {
+  const header = (ref: string) => `// Source: https://github.com/gitleaks/gitleaks/blob/${ref}/config/gitleaks.toml\n`;
+  expect(gitleaksRef(header('b66ac75e4fa93d86d78fccd6e2f36d2c0698b2a2'))).toBe('b66ac75e4fa9');
+  expect(gitleaksRef(header('v8.30.0'))).toBe('v8.30.0');
+  expect(gitleaksRef(header('refs/tags/v8.30.0'))).toBe('refs/tags/v8.30.0');
+  expect(() => gitleaksRef('// no header\n')).toThrow();
+});
+
 describe('readAndSanitizeSession', () => {
   test('upload records keep titles, queued messages, recall reports and chain stubs, redact secrets, and number like the local file', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'hive-fields-'));
@@ -195,6 +204,7 @@ describe('readAndSanitizeSession', () => {
         messageCount: sanitizedEntries.length,
       });
       expect(SessionMetaSchema.safeParse(meta).success).toBe(true);
+      expect(meta.sanitizer).toMatch(/^gitleaks@\S+\+[0-9a-f]{12}$/);
       expect(sanitizedEntries.map((entry) => entry.type)).toEqual([
         'user',
         'system',
