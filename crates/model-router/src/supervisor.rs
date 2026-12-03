@@ -424,8 +424,9 @@ fn gemini_key_section(credentials: &ChildCredentials) -> String {
 }
 
 /// The `payload:` section: the `-ultrafast` twins' rule and the cyber
-/// access rules, which match only a request the router marked, and one rule
-/// per pinned model.
+/// access rules, which match only a request the router marked, the filters
+/// that keep Claude Code's `max_tokens` off every non-Claude provider, and
+/// one rule per pinned model.
 fn payload_section(pinned: &[(&ProviderModel, &Vec<String>)]) -> String {
     use std::fmt::Write as _;
     let mut yaml = String::from("\npayload:\n  override:\n");
@@ -436,19 +437,25 @@ fn payload_section(pinned: &[(&ProviderModel, &Vec<String>)]) -> String {
     // against it: Claude Code's 32000 would cut long high-effort GPT turns
     // short. Up to 8.0.52 no cap reached them; this keeps it that way.
     // `codex` is the target format of the Codex and xAI executors, `meta`
-    // Meta's. The Gemini translator forwards no cap, which the real-child
-    // test holds each pin to.
-    yaml.push_str("  filter:\n    - models:\n");
-    for protocol in ["codex", "meta"] {
-        let _ = writeln!(yaml, "        - name: {}", yaml_quote("*"));
-        let _ = writeln!(yaml, "          protocol: {}", yaml_quote(protocol));
-        let _ = writeln!(yaml, "          from-protocol: {}", yaml_quote("claude"));
+    // Meta's. Since 8.1.3 the Gemini translator does the same with
+    // `generationConfig.maxOutputTokens`, where thinking counts too; up to
+    // 8.1.2 Google's default applied. The executor clamps it to the model's
+    // limit before these rules run, so the filter still removes it. The
+    // real-child test holds each pin to no cap reaching Google.
+    yaml.push_str("  filter:\n");
+    let rules: [(&[&str], &str); 2] = [
+        (&["codex", "meta"], "max_output_tokens"),
+        (&["gemini"], "generationConfig.maxOutputTokens"),
+    ];
+    for (protocols, param) in rules {
+        yaml.push_str("    - models:\n");
+        for protocol in protocols {
+            let _ = writeln!(yaml, "        - name: {}", yaml_quote("*"));
+            let _ = writeln!(yaml, "          protocol: {}", yaml_quote(protocol));
+            let _ = writeln!(yaml, "          from-protocol: {}", yaml_quote("claude"));
+        }
+        let _ = writeln!(yaml, "      params:\n        - {}", yaml_quote(param));
     }
-    let _ = writeln!(
-        yaml,
-        "      params:\n        - {}",
-        yaml_quote("max_output_tokens")
-    );
     if !pinned.is_empty() {
         yaml.push_str("  override-raw:\n");
         for (model, providers) in pinned {
@@ -1611,20 +1618,26 @@ mod tests {
     }
 
     #[test]
-    fn claude_requests_reach_codex_xai_and_meta_without_an_output_cap() {
+    fn claude_requests_reach_codex_xai_meta_and_gemini_without_an_output_cap() {
         let yaml = upstream_config_yaml(1, Path::new("/a"), "s", &with_providers(vec![]));
         let parsed: serde_yaml::Value = serde_yaml::from_str(&yaml).unwrap();
         let rules: serde_json::Value =
             serde_yaml::from_value(parsed["payload"]["filter"].clone()).unwrap();
         assert_eq!(
             rules,
-            serde_json::json!([{
-                "models": [
-                    {"name": "*", "protocol": "codex", "from-protocol": "claude"},
-                    {"name": "*", "protocol": "meta", "from-protocol": "claude"},
-                ],
-                "params": ["max_output_tokens"],
-            }]),
+            serde_json::json!([
+                {
+                    "models": [
+                        {"name": "*", "protocol": "codex", "from-protocol": "claude"},
+                        {"name": "*", "protocol": "meta", "from-protocol": "claude"},
+                    ],
+                    "params": ["max_output_tokens"],
+                },
+                {
+                    "models": [{"name": "*", "protocol": "gemini", "from-protocol": "claude"}],
+                    "params": ["generationConfig.maxOutputTokens"],
+                },
+            ]),
             "{yaml}"
         );
     }
