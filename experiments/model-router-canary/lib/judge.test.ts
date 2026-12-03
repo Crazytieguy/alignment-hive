@@ -58,6 +58,14 @@ test('a minor release is told the bench runs unless it waits', () => {
   expect(p).toContain('8.1.0 is not a patch release of 8.0.34, so the bench runs unless you answer "wait".');
 });
 
+// 8.1.3 waited on a fix to the OpenAI Chat Completions to Gemini translator, which model-router never sends through.
+test("the prompt names the translators on model-router's path, so a fix elsewhere is no reason to wait", () => {
+  const p = judgePrompt({ pinned: '8.0.79', candidate: '8.1.3', patch: false, releases: [], files: [], checks: [] });
+  const [onPath, offPath] = p.slice(p.indexOf('the ones on its path are'), p.indexOf('never touches')).split('Translation from other formats');
+  for (const t of ['codex/claude', 'codex/openai/responses', 'gemini/claude']) expect(onPath).toContain(t);
+  expect(offPath).toContain('openai/chat-completions');
+});
+
 test('a release list that stops short of the pin says so', () => {
   const p = judgePrompt({
     pinned: '8.0.10',
