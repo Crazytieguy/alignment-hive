@@ -2,14 +2,15 @@
 import { Aside, Heading, InstallCommand, PromptCard, Thread, Tip } from "./parts";
 import { Visual } from "./visuals";
 import { threads } from "./threads";
+import { EMAIL, GITHUB_URL } from "@/lib/site";
 
-export function PostBody({ email }: { email: string }) {
+export function PostBody() {
   return (
     <>
       <p>I've spent most of this year helping AI safety researchers use coding agents, at <a href="https://www.matsprogram.org/" data-track="link:mats" target="_blank" rel="noopener">MATS</a> and other places. This post collects the advice I find myself repeating most often, and I'll keep it updated over time. My goal is to help you get better results while spending less time and mental resources.</p>
-      <p>Much of the advice is easier to follow with <a href="https://github.com/Crazytieguy/alignment-hive" data-track="link:github" target="_blank" rel="noopener">my tools</a> installed, though they're by no means mandatory:</p>
+      <p>Much of the advice is easier to follow with <a href={GITHUB_URL} data-track="link:github" target="_blank" rel="noopener">my tools</a> installed, though they're by no means mandatory:</p>
       <InstallCommand />
-      <p>Most of the examples in this post come from building one of those tools, tldr: a small plugin that collapses each long agent reply to a one-sentence summary, with <code>[ more ]</code> to open the full reply. Messages are verbatim unless labelled made up, and [...] marks text I left out.</p>
+      <p>Most of the examples in this post come from building one of those tools, tldr: a small plugin that collapses each long agent reply to a one-sentence summary, with <code className="nw">[ more ]</code> to open the full reply. Messages are verbatim unless labelled made up, and [...] marks text I left out.</p>
       <Visual name="tldr" />
       <Heading level={2} id="stop-doing-things-for-your-agent">Stop doing things for your agent</Heading>
       <p>If your agent has limited permissions and access it'll stop early, and you'll find yourself context switching more often in order to unblock it. Whenever this happens, I check if there's a way to give my agent permanent access. For example:</p>
@@ -74,7 +75,7 @@ export function PostBody({ email }: { email: string }) {
       <p>Some tasks will be too hard: you get so much sloppy output that it isn't worth reviewing, and you have to break them down. Start by applying all this to what you delegate today, then work your way up as long as the quality and your understanding hold.</p>
       <p>I think full research questions are still out of reach except for the simplest ones, though I'm starting to see signs of life, with getting a good write-up being the biggest reported bottleneck. If you get close to delegating one, your research might not be counterfactual: as the big labs spend more compute on alignment research, the easy-to-delegate questions will be handled autonomously. So be more ambitious, and look for work that depends on your human insight to succeed.</p>
       <Heading level={2} id="reach-out">Reach out</Heading>
-      <p>I'd love to hear how my advice and tools are or aren't working for you, and I'm always looking for collaborations! Run <code>/hive:feedback</code> in Claude Code, open a <a href="https://github.com/Crazytieguy/alignment-hive/issues" data-track="link:github-issues" target="_blank" rel="noopener">GitHub issue</a>, or <a href={`mailto:${email}`} data-track="email">shoot me an email</a>. I'd also love research transcripts that show these points better than my software examples (I might feature them here).</p>
+      <p>I'd love to hear how my advice and tools are or aren't working for you, and I'm always looking for collaborations! Run <code>/hive:feedback</code> in Claude Code, open a <a href={`${GITHUB_URL}/issues`} data-track="link:github-issues" target="_blank" rel="noopener">GitHub issue</a>, or <a href={`mailto:${EMAIL}`} data-track="email">shoot me an email</a>. I'd also love research transcripts that show these points better than my software examples (I might feature them here).</p>
     </>
   );
 }

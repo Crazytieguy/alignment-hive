@@ -54,9 +54,13 @@
 /* Body face: Seravek (macOS), then the "humanist" stack from
  * modernfontstacks.com — Calibri on Windows, Ubuntu / DejaVu Sans on Linux,
  * the system sans elsewhere — rather than Gill Sans / Trebuchet MS, which
- * read dated next to the Fraunces display face. Keep body's stack in sync. */
-@theme inline {
+ * read dated next to the Fraunces display face. A plain (not inline) @theme
+ * block so --font-sans exists at runtime: body and the articles use it. */
+@theme {
   --font-sans: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
+}
+
+@theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -186,7 +190,7 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif;
+    font-family: var(--font-sans);
   }
   /* Tailwind v4's preflight leaves buttons with the default cursor; both apps want the pointer. */
   button:not(:disabled),

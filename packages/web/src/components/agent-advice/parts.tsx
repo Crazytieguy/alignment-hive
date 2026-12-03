@@ -1,6 +1,7 @@
 // Building blocks of the agent-advice post. Class names match styles.css.
 import { useId } from "react";
 import type { ReactNode } from "react";
+import { INSTALL_COMMAND } from "@/lib/site";
 
 const Svg = ({ w, children }: { w: string; children: ReactNode }) => (
   <svg
@@ -105,8 +106,6 @@ export function PromptCard({ text, children }: { text: string; children: ReactNo
     </div>
   );
 }
-
-export const INSTALL_COMMAND = "curl -fsSL https://alignment-hive.com/install.sh | bash";
 
 export function InstallCommand() {
   return (

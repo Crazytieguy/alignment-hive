@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { EMAIL, INSTALL_COMMAND } from "@/lib/site";
 
 export const Route = createFileRoute("/_authenticated/install")({
   component: InstallPage,
@@ -50,8 +51,8 @@ function InstallPage() {
         <div className="space-y-4">
           <h2 className="text-lg font-medium">2. Run the install script</h2>
           <pre className="relative p-3 bg-muted rounded-lg text-sm overflow-x-auto">
-            curl -fsSL https://alignment-hive.com/install.sh | bash
-            <CopyButton text="curl -fsSL https://alignment-hive.com/install.sh | bash" />
+            {INSTALL_COMMAND}
+            <CopyButton text={INSTALL_COMMAND} />
           </pre>
         </div>
 
@@ -87,10 +88,10 @@ function InstallPage() {
           <p>
             Contact <strong>Yoav Tzfati</strong> for questions, email:{" "}
             <a
-              href="mailto:yoav.tzfati@gmail.com"
+              href={`mailto:${EMAIL}`}
               className="text-primary underline underline-offset-4 hover:text-primary/80 transition-colors"
             >
-              yoav.tzfati@gmail.com
+              {EMAIL}
             </a>
           </p>
           <p>

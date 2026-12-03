@@ -4,7 +4,9 @@ import { useEffect, useRef } from "react";
 import aaCssUrl from "@/components/agent-advice/styles.css?url";
 import { initArticleInteractions } from "@/components/agent-advice/interactions";
 import { PostBody } from "@/components/agent-advice/post";
+import { SiteMark } from "@/components/site-mark";
 import { initArticleAnalytics } from "@/lib/article-analytics";
+import { GITHUB_URL } from "@/lib/site";
 
 const URL = "https://www.alignment-hive.com/agent-advice";
 const TITLE = "The Coding Agent Advice I Keep Repeating";
@@ -16,8 +18,6 @@ const DESC =
 const OG_IMAGE = "https://www.alignment-hive.com/og/agent-advice.png?v=2";
 const OG_ALT =
   "The Coding Agent Advice I Keep Repeating: bottlenecks to effective research delegation, and my recommended fixes. The Claude, OpenAI and Gemini marks sit in three joined honeycomb cells.";
-const GITHUB_URL = "https://github.com/Crazytieguy/alignment-hive";
-const EMAIL = "yoav.tzfati@gmail.com";
 const FONTS =
   "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap";
 
@@ -48,29 +48,6 @@ export const Route = createFileRoute("/agent-advice")({
   component: AgentAdvice,
 });
 
-function Mark() {
-  // the site's favicon mark, as in the homepage nav
-  return (
-    <svg viewBox="6.8 16.48 44.4 39.04" aria-hidden="true" className="ah-mark">
-      <defs>
-        <linearGradient id="ah-cell-aa" x1="0" y1="1" x2="0.35" y2="0">
-          <stop offset="0" stopColor="#D89B30" />
-          <stop offset="1" stopColor="#F0B44E" />
-        </linearGradient>
-      </defs>
-      <path
-        fill="none"
-        stroke="url(#ah-cell-aa)"
-        strokeWidth="4.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M44.5 28.2 L49 36 L39 53.32 L19 53.32 L9 36 L19 18.68 L25.5 18.68"
-      />
-      <path fill="#BFD2E4" d="M39 7.18 Q41.1 16.6 50.5 18.68 Q41.1 20.8 39 30.18 Q36.9 20.8 27.5 18.68 Q36.9 16.6 39 7.18 Z" />
-    </svg>
-  );
-}
-
 function AgentAdvice() {
   const wrap = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -90,7 +67,7 @@ function AgentAdvice() {
       <div className="wrap" ref={wrap}>
         <nav className="ah-nav">
           <a href="/" className="ah-home">
-            <Mark />
+            <SiteMark />
             <span>Alignment Hive</span>
           </a>
           <a href={GITHUB_URL} className="ah-link" data-track="link:github-nav">
@@ -105,7 +82,7 @@ function AgentAdvice() {
             Yoav Tzfati · Published November 25, 2026
           </p>
           <article>
-            <PostBody email={EMAIL} />
+            <PostBody />
           </article>
         </section>
         <footer className="ah-foot">

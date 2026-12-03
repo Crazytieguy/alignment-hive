@@ -7,6 +7,8 @@ import { Button } from "@alignment-hive/ui";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import { KintsugiHero } from "@/components/landing/kintsugi-hero";
 import { TestimonialCarousel } from "@/components/landing/testimonial-carousel";
+import { SiteMark } from "@/components/site-mark";
+import { EMAIL, GITHUB_URL, INSTALL_COMMAND } from "@/lib/site";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 // Hero display font: Fraunces at the H1's weight, Latin-1 glyphs only
@@ -44,9 +46,6 @@ export const Route = createFileRoute("/")({
     return { user: user ? { id: user.id } : null };
   },
 });
-
-const GITHUB_URL = "https://github.com/Crazytieguy/alignment-hive";
-const EMAIL = "yoav.tzfati@gmail.com";
 
 /** Shared horizontal rhythm for every band of the page. */
 const wrap = "mx-auto max-w-[66rem] px-[clamp(1.25rem,5vw,3rem)]";
@@ -147,9 +146,6 @@ const TOOLS: { name: string; description: string }[] = [
 
 const USED_BY =
   "Used by researchers across MATS, Far Labs, Iliad, and other AI safety organizations.";
-
-const INSTALL_COMMAND =
-  "curl -fsSL https://alignment-hive.com/install.sh | bash";
 
 function InstallCommand() {
   const [copied, setCopied] = useState(false);
@@ -263,36 +259,7 @@ function Home() {
             href="/"
             className="inline-flex items-baseline gap-2 text-[1.05rem] font-semibold tracking-[0.01em] transition-opacity hover:opacity-85"
           >
-            {/* the favicon mark (public/favicon.svg): "Vertex Star" — one
-              comb cell, its upper corner catching moonlight; keep in sync.
-              The viewBox crops to the hexagon's painted bounds (stroke
-              half-width 2.2 beyond the vertices) and the box is sized to
-              the cap height and baseline-aligned, so the hexagon spans
-              exactly the "A" while the star overflows to peek above it */}
-            <svg
-              viewBox="6.8 16.48 44.4 39.04"
-              aria-hidden="true"
-              className="h-[0.6656em] w-[0.757em] shrink-0 overflow-visible"
-            >
-              <defs>
-                <linearGradient id="ah-cell" x1="0" y1="1" x2="0.35" y2="0">
-                  <stop offset="0" stopColor="#D89B30" />
-                  <stop offset="1" stopColor="#F0B44E" />
-                </linearGradient>
-              </defs>
-              <path
-                fill="none"
-                stroke="url(#ah-cell)"
-                strokeWidth="4.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M44.5 28.2 L49 36 L39 53.32 L19 53.32 L9 36 L19 18.68 L25.5 18.68"
-              />
-              <path
-                fill="#BFD2E4"
-                d="M39 7.18 Q41.1 16.6 50.5 18.68 Q41.1 20.8 39 30.18 Q36.9 20.8 27.5 18.68 Q36.9 16.6 39 7.18 Z"
-              />
-            </svg>
+            <SiteMark />
             Alignment Hive
           </a>
           <span className="-mr-1.5 flex items-center sm:-mr-2 sm:gap-3">
