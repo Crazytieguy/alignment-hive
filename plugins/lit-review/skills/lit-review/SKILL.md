@@ -1,6 +1,7 @@
 ---
 name: lit-review
 description: Generate comprehensive literature review from research proposal. Use this skill when the user asks for a "literature review", "lit review", "find related papers", "search for papers about", "what papers exist on", or wants to understand the research landscape for a topic.
+background: false
 ---
 
 # Literature Review Generator

@@ -1,6 +1,7 @@
 ---
 name: setup
 description: This skill should be used when the user asks to set up or configure Claude Code permissions, autonomous mode, and/or deno sandbox for a project.
+background: false
 ---
 
 # Autopilot Setup

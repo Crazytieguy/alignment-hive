@@ -2,6 +2,7 @@
 name: setup
 description: Set up or reconfigure remote-kernels cloud GPU access on RunPod, vast.ai, or Kubernetes, including first-time GPU use and platform/plugin configuration repairs.
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bootstrap.sh:*)
+background: false
 ---
 
 # Remote Kernels Setup

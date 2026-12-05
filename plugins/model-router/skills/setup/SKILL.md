@@ -1,6 +1,7 @@
 ---
 name: setup
 description: Set up, configure, verify, repair, or uninstall model-router, the local gateway that routes Claude Code to non-Claude models, including any of its config options — binary install, CLIProxyAPI, Codex OAuth or OpenAI API key, optional Grok (xAI), Muse (Meta), Gemini (Google) and open-weights models, Ultrafast GPT models, OpenAI Daybreak (Trusted Access for Cyber), OS service, and Claude Code settings wiring.
+background: false
 ---
 
 # model-router setup

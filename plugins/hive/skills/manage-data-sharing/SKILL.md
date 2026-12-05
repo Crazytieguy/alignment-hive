@@ -1,6 +1,7 @@
 ---
 name: manage-data-sharing
 description: This skill should be used when the user asks to "enable sharing", "disable sharing", "stop sharing", "manage data sharing", "change sharing settings", "data sharing preferences", "consent settings", "opt out", "sharing status", "what am I sharing", or when data sharing state needs attention for the current project during /hive:align.
+background: false
 ---
 
 # Manage Data Sharing

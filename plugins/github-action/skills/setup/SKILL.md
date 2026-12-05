@@ -1,6 +1,7 @@
 ---
 name: setup
 description: This skill should be used when the user asks to "set up the github action", "configure async claude", "enable @claude on issues", "set up claude code action", "github action integration", "autonomous claude on github", or wants Claude to work on issues and PRs autonomously via GitHub Actions.
+background: false
 ---
 
 # GitHub Action Setup
