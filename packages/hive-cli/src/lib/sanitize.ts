@@ -160,12 +160,16 @@ export const MIN_KNOWN_VALUE_LENGTH = 16;
 const MIN_CREDENTIAL_VALUE_LENGTH = 8;
 /** Well-known default passwords, 8+ characters: they protect nothing, and `postgres` alone fills a database session. */
 const DEFAULT_PASSWORDS = new Set(['postgres', 'postgresql', 'password', 'changeme']);
-/** Short credential words that count only as a whole name piece (`DB_PWD`, `ADMIN_PIN`); inside a piece they are other words (`spin`, `oauth`). */
+/** Short credential words that count only as a whole last piece (`DB_PWD`, `ADMIN_PIN`); inside a piece they are other words (`spin`, `oauth`). */
 const CREDENTIAL_PIECES = ['pwd', 'pin', 'auth', 'dsn', 'creds', 'cookie', 'authorization'];
-/** A name whose pieces hold a credential word: WORDS end a piece (`DBPASSWORD`, `GITHUB_TOKEN`, `apiKey`), CREDENTIAL_PIECES are one. */
-const CREDENTIAL_NAME = new RegExp(`(?:^|_)(?:[a-z0-9]*(?:${[...WORDS, 'passphrase', 'secrets'].join('|')})|${CREDENTIAL_PIECES.join('|')})(?=_|$)`);
-/** A last piece naming metadata about a credential (`TOKEN_FILE`, `TOKEN_URL`, `SESSION_ID`, `SSH_AUTH_SOCK`), not the credential: judged by value instead. */
-const METADATA_LAST = /_(?:file|path|dir|url|uri|endpoint|host|domain|address|sock|socket|type|mode|name|id|header|prefix|expiry|expires|ttl|timeout|length|count|limit|max|min|size|enabled|version|region|scopes?)$/;
+/**
+ * A name a credential word ends: WORDS end its last piece (`DBPASSWORD`, `GITHUB_TOKEN`, `apiKey`, `SECRET_KEY`), or
+ * CREDENTIAL_PIECES are it (`SENTRY_DSN`). A word earlier in the name describes the credential, not holds it
+ * (`TOKEN_URL`, `AUTH_PROVIDER`, `PASSWORD_POLICY`, `SSH_AUTH_SOCK`): those values are judged by what they look like.
+ */
+const CREDENTIAL_NAME = new RegExp(`(?:^|_)(?:[a-z0-9]*(?:${[...WORDS, 'passphrase', 'secrets', 'secret_?key'].join('|')})|${CREDENTIAL_PIECES.join('|')})$`);
+/** A path or a variable reference: what a credential name holds when the secret is elsewhere (`GOOGLE_APPLICATION_CREDENTIALS`). */
+const POINTER_VALUE = /^(?:(?:~|\.{1,2})?\/|[A-Za-z]:\\)|\$\{|\$\(/;
 /** Names whose values are never secrets: standard headers (IANA's registry) and the shell's working directories. */
 const NEVER_SECRET_NAMES = new Set(['content-type', 'content-length', 'accept', 'accept-language', 'accept-encoding', 'user-agent', 'pwd', 'oldpwd']);
 
@@ -181,15 +185,16 @@ function namePieces(name: string): string {
 export function credentialName(name: string): boolean {
   if (NEVER_SECRET_NAMES.has(name.toLowerCase())) return false;
   const pieces = namePieces(name);
-  return CREDENTIAL_NAME.test(pieces) && !METADATA_LAST.test(`_${pieces}`);
+  return CREDENTIAL_NAME.test(pieces);
 }
 /** A name whose value is never a secret, whatever it looks like. */
 export function neverSecretName(name: string): boolean {
   return NEVER_SECRET_NAMES.has(name.toLowerCase());
 }
-/** A credential-named value worth matching exactly: 8+ characters and not a well-known default. */
+/** A credential-named value worth matching exactly: 8+ characters, not a well-known default, and not a path or reference. */
 export function credentialValue(value: string): boolean {
-  return value.trim().length >= MIN_CREDENTIAL_VALUE_LENGTH && !DEFAULT_PASSWORDS.has(value.trim().toLowerCase());
+  const trimmed = value.trim();
+  return trimmed.length >= MIN_CREDENTIAL_VALUE_LENGTH && !DEFAULT_PASSWORDS.has(trimmed.toLowerCase()) && !POINTER_VALUE.test(trimmed);
 }
 /** The values of `env`'s credential vars (credentialName, credentialValue). */
 export function envSecretValues(env: Record<string, string | undefined>): Array<string> {

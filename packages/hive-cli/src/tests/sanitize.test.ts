@@ -597,13 +597,22 @@ describe('known values: judged by name, then by value', () => {
     expect(sanitizeString('redis://app:plainwordpass@cache:6379', rule)).toBe('[REDACTED:known-value]');
   });
 
-  test('credential names: word pieces of any case, split on _, - and camelCase; metadata names are not', () => {
-    for (const name of ['X-Api-Key', 'apiKey', 'SENTRY_DSN', 'DB_PWD', 'ADMIN_PIN', 'Authorization', 'Proxy-Authorization', 'Cookie', 'DBPASSWORD', 'clientSecret', 'BASIC_AUTH', 'GPG_PASSPHRASE']) {
+  test('credential names: a credential word ends the name, of any case, split on _, - and camelCase', () => {
+    for (const name of ['X-Api-Key', 'apiKey', 'SENTRY_DSN', 'DB_PWD', 'ADMIN_PIN', 'Authorization', 'Proxy-Authorization', 'Cookie', 'DBPASSWORD', 'clientSecret', 'BASIC_AUTH', 'GPG_PASSPHRASE', 'SECRET_KEY', 'STRIPE_SECRET_KEY', 'X-Auth-Token', 'AUTH_SECRET']) {
       expect([name, credentialName(name)]).toEqual([name, true]);
     }
-    for (const name of ['TOKEN_URL', 'GITHUB_TOKEN_PATH', 'CLAUDE_CODE_SESSION_ID', 'SSH_AUTH_SOCK', 'PWD', 'OLDPWD', 'Content-Type', 'MAX_TOKENS', 'TOKENIZERS_PARALLELISM', 'SPIN_COUNT', 'OAUTH_CLIENT', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL']) {
-      expect([name, credentialName(name)]).toEqual([name, false]);
-    }
+    const describing = [
+      ['TOKEN_URL', 'GITHUB_TOKEN_PATH', 'CLAUDE_CODE_SESSION_ID', 'SSH_AUTH_SOCK', 'PWD', 'OLDPWD', 'Content-Type', 'MAX_TOKENS', 'TOKENIZERS_PARALLELISM', 'SPIN_COUNT', 'OAUTH_CLIENT', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL'],
+      ['AUTH_PROVIDER', 'AUTH_ISSUER', 'AUTH_REDIRECT', 'AUTH_CALLBACK', 'AUTH_METHOD', 'AUTH_USERNAME', 'DBUS_SESSION_BUS_ADDRESS'],
+      ['TOKEN_ISSUER', 'TOKEN_AUDIENCE', 'TOKEN_STORAGE', 'JWT_TOKEN_EXPIRES_IN', 'SECRET_ARN', 'SECRET_MANAGER', 'SECRETS_BACKEND'],
+      ['PASSWORD_HASHER', 'PASSWORD_POLICY', 'PWD_HASH', 'COOKIE_SAMESITE', 'COOKIE_HTTPONLY', 'PIN_MEMORY', 'DSN_ENVIRONMENT'],
+    ].flat();
+    for (const name of describing) expect([name, credentialName(name)]).toEqual([name, false]);
+  });
+
+  test('a credential name holding a path or a reference points at the secret, so the value is not taken', () => {
+    const rule = ruleFor('GOOGLE_APPLICATION_CREDENTIALS=/home/someone/keys/service-account.json\nDB_PASSWORD=${VAULT_DB_PASSWORD}\n');
+    expect(rule).toBeNull();
   });
 
   test('secretValues puts credential-named values first, for the budget', () => {
