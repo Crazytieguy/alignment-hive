@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 /**
- * The files whose text decides what the secret rules redact. Not the upload code around them: which records and fields
+ * The files whose text decides what the secret rules redact, and which known values they match. Not the upload code around them: which records and fields
  * an upload keeps is a format change, which re-sanitizing cannot backfill.
  */
-const RULE_SOURCES = ['sanitize.ts', 'secret-rules.ts'];
+const RULE_SOURCES = ['sanitize.ts', 'secret-rules.ts', 'known-values.ts'];
 
 /** The gitleaks ref a secret-rules.ts header names: a commit abbreviated to 12 characters, a tag or branch whole. */
 export function gitleaksRef(rules: string): string {
