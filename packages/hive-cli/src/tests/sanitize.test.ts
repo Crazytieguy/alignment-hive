@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
-import { KnownValues, plainValue, processKnownRule, resetKnownValues } from '../lib/known-values';
-import { detectSecrets, envSecretValues, resetEnvSecretValues, sanitizeDeep, sanitizeRecord, sanitizeString } from '../lib/sanitize';
+import { KnownValues, plainValue, processKnownRule, resetKnownValues, secretValues } from '../lib/known-values';
+import { credentialName, detectSecrets, envSecretValues, knownValueRule, resetEnvSecretValues, resetKnownValueWarning, sanitizeDeep, sanitizeDeepWith, sanitizeRecord, sanitizeString } from '../lib/sanitize';
 
 // High-entropy test tokens (repeated characters fail entropy checks); GitHub PATs are ghp_ + 36 alphanumerics.
 const TEST_GITHUB_TOKEN = 'ghp_1a2B3c4D5e6F7g8H9i0J1k2L3m4N5o6P7qRs';
@@ -220,7 +220,7 @@ describe('SAFE_KEYS', () => {
       cwd: '/home/user/project',
     };
 
-    const sanitized = sanitizeDeep(input, { strict: true });
+    const sanitized = sanitizeDeep(input, true);
 
     expect(sanitized.name).toContain('[REDACTED:');
     expect(sanitized.name).not.toContain('ghp_');
@@ -230,7 +230,7 @@ describe('SAFE_KEYS', () => {
   test('strict mode sanitizes object keys; the default walk leaves them untouched', () => {
     const input = { [TEST_GITHUB_TOKEN]: 'value', normalKey: 'other' };
 
-    const strict = sanitizeDeep(input, { strict: true });
+    const strict = sanitizeDeep(input, true);
     const strictKeys = Object.keys(strict);
     expect(strictKeys.some((k) => k.includes('[REDACTED:'))).toBe(true);
     expect(strictKeys.some((k) => k.includes('ghp_'))).toBe(false);
@@ -243,7 +243,7 @@ describe('SAFE_KEYS', () => {
   test('strict mode sanitizes keys in nested structures', () => {
     const input = { result: { items: [{ [TEST_GITHUB_TOKEN]: 'nested' }] } };
 
-    const sanitized = sanitizeDeep(input, { strict: true });
+    const sanitized = sanitizeDeep(input, true);
 
     const nestedKeys = Object.keys(sanitized.result.items[0]);
     expect(nestedKeys.some((k) => k.includes('[REDACTED:'))).toBe(true);
@@ -377,7 +377,7 @@ describe('credential env var values', () => {
   const KEY = 'aaaabbbbccccddddeeee';
   const vars: Record<string, string> = {
     FOO_API_KEY: KEY,
-    SHORT_TOKEN: 'ffffgggghhhh',
+    SHORT_TOKEN: 'ffffggg',
     FOO_SETTING: 'iiiijjjjkkkkllllmmmm',
     FOO_TOKEN_FILE: 'nnnnooooppppqqqqrrrr',
   };
@@ -396,7 +396,7 @@ describe('credential env var values', () => {
     expect(JSON.stringify(sanitizeDeep({ note: `x${KEY}y` }))).toBe('{"note":"x[REDACTED:known-value]y"}');
   });
 
-  test('values under 16 characters and non-credential names are left alone', () => {
+  test('credential values under 8 characters and non-credential names are left alone', () => {
     withEnv(vars);
     for (const name of ['SHORT_TOKEN', 'FOO_SETTING', 'FOO_TOKEN_FILE']) {
       const text = `value ${vars[name]} here`;
@@ -474,7 +474,7 @@ describe('known values from .env files and MCP configs', () => {
     expect(redacted(PROJECT_MCP)).toBe(true);
     expect(redacted(GLOBAL_ENV)).toBe(true);
     expect(redacted(GLOBAL_BEARER)).toBe(true);
-    expect(sanitizeString(`curl -H 'Authorization: Bearer ${GLOBAL_BEARER}'`, known().rule([cwd]))).toBe("curl -H 'Authorization: Bearer [REDACTED:known-value]'");
+    expect(sanitizeString(`curl -H 'Authorization: Bearer ${GLOBAL_BEARER}'`, known().rule([cwd]))).toBe("curl -H 'Authorization: [REDACTED:known-value]'");
     expect(redacted(OTHER_PROJECT)).toBe(true);
   });
 
@@ -494,7 +494,7 @@ describe('known values from .env files and MCP configs', () => {
     expect(plainValue('https://hooks.example.com/services/aBcD3fGh1jKlMn0pQrStUvWx')).toBe(false);
     expect(plainValue('redis://:s3cretpassword@cache:6379')).toBe(false);
     expect(plainValue('https://example.com/docs/getting-started')).toBe(true);
-    expect(plainValue('2026-11-24T00:00:00Z')).toBe(false);
+    expect(plainValue('2026-11-24T00:00:00Z')).toBe(true);
     expect(plainValue('2026-11-24 00:00:00')).toBe(true);
     expect(plainValue('${OTHER_SECRET_VARIABLE}')).toBe(true);
   });
@@ -540,4 +540,133 @@ describe('known values from .env files and MCP configs', () => {
       resetKnownValues();
     }
   });
+});
+
+describe('known values: judged by name, then by value', () => {
+  const root = mkdtempSync(join(tmpdir(), 'hive-known-names-'));
+  const cwd = join(root, 'proj');
+  mkdirSync(cwd);
+  const none = join(root, 'none.json');
+  const ruleFor = (dotenv: string, mcp?: unknown) => {
+    writeFileSync(join(cwd, '.env'), dotenv);
+    if (mcp === undefined) rmSync(join(cwd, '.mcp.json'), { force: true });
+    else writeFileSync(join(cwd, '.mcp.json'), JSON.stringify(mcp));
+    return new KnownValues({ env: {}, claudeConfig: none }).rule([cwd]);
+  };
+  const kept = (text: string, rule: ReturnType<typeof ruleFor>) => sanitizeString(text, rule) === text;
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+  test('identifiers and standard headers are left alone: model ids, HF ids, W&B names, timezones, UUIDs, content types', () => {
+    const rule = ruleFor(
+      [
+        'ANTHROPIC_MODEL=claude-sonnet-4-5-20250929',
+        'HF_MODEL=meta-llama/Llama-3.1-8B-Instruct',
+        'WANDB_PROJECT=alignment-evals-2026',
+        'WANDB_ENTITY=alignment-research-team',
+        'TZ=America/Argentina/Buenos_Aires',
+        'RUN_ID=0f8e2c1a-5b7d-4e3f-9a6b-2c4d8e0f1a3b',
+        'TEMPLATE=${OTHER_SECRET_VARIABLE}',
+      ].join('\n'),
+      { mcpServers: { api: { headers: { Accept: 'application/json, text/event-stream', 'Content-Type': 'application/json; charset=utf-8', 'User-Agent': 'alignment-hive-client/1.0' } } } },
+    );
+    expect(rule).toBeNull();
+    const record = { type: 'assistant', message: { model: 'claude-sonnet-4-5-20250929', content: 'loaded meta-llama/Llama-3.1-8B-Instruct in America/Argentina/Buenos_Aires' } };
+    expect(sanitizeDeepWith(record, rule)).toEqual(record);
+  });
+
+  test('a credential-named value is redacted however plain it looks: a PIN, a passphrase', () => {
+    const rule = ruleFor('ADMIN_PIN=48213957\nDB_PASSWORD="correct horse battery staple"\n');
+    expect(sanitizeString('pin 48213957 ok', rule)).toBe('pin [REDACTED:known-value] ok');
+    expect(sanitizeString('pw is correct horse battery staple.', rule)).toBe('pw is [REDACTED:known-value].');
+  });
+
+  test('a short credential value matches only as a whole token', () => {
+    const rule = ruleFor('ADMIN_PIN=48213957\n');
+    expect(kept('id 148213957 and 482139570', rule)).toBe(true);
+    expect(sanitizeString('(48213957)', rule)).toBe('([REDACTED:known-value])');
+  });
+
+  test('credential values under 8 characters and well-known defaults are not matched exactly', () => {
+    const rule = ruleFor('DB_PIN=8241\nDB_PASSWORD=postgres\nOTHER_PASSWORD=changeme\n');
+    expect(rule).toBeNull();
+  });
+
+  test('a value whose name says nothing is redacted when unsure: token-shaped ids (low entropy, so only this rule catches them), URLs with credentials', () => {
+    const rule = ruleFor('STRIPE_PRICE=aaaabbbbccccdddd1111\nCACHE=redis://app:plainwordpass@cache:6379\nREGION=us-east-1\n');
+    expect(sanitizeString('price aaaabbbbccccdddd1111', rule)).toBe('price [REDACTED:known-value]');
+    expect(sanitizeString('redis://app:plainwordpass@cache:6379', rule)).toBe('[REDACTED:known-value]');
+  });
+
+  test('credential names: word pieces of any case, split on _, - and camelCase; metadata names are not', () => {
+    for (const name of ['X-Api-Key', 'apiKey', 'SENTRY_DSN', 'DB_PWD', 'ADMIN_PIN', 'Authorization', 'Proxy-Authorization', 'Cookie', 'DBPASSWORD', 'clientSecret', 'BASIC_AUTH', 'GPG_PASSPHRASE']) {
+      expect([name, credentialName(name)]).toEqual([name, true]);
+    }
+    for (const name of ['TOKEN_URL', 'GITHUB_TOKEN_PATH', 'CLAUDE_CODE_SESSION_ID', 'SSH_AUTH_SOCK', 'PWD', 'OLDPWD', 'Content-Type', 'MAX_TOKENS', 'TOKENIZERS_PARALLELISM', 'SPIN_COUNT', 'OAUTH_CLIENT', 'AWS_ACCESS_KEY_ID', 'DATABASE_URL']) {
+      expect([name, credentialName(name)]).toEqual([name, false]);
+    }
+  });
+
+  test('secretValues puts credential-named values first, for the budget', () => {
+    const values = secretValues([
+      ['SOME_SETTING', 'qqqqrrrrssssttttuuuu'],
+      ['API_TOKEN', 'shortpass'],
+    ]);
+    expect(values).toEqual({ credential: ['shortpass'], other: ['qqqqrrrrssssttttuuuu'] });
+  });
+});
+
+describe('known values: the matcher budget', () => {
+  const warnings: Array<string> = [];
+  const write = process.stderr.write.bind(process.stderr);
+  const capture = () => {
+    warnings.length = 0;
+    resetKnownValueWarning();
+    process.stderr.write = ((chunk: string) => {
+      warnings.push(String(chunk));
+      return true;
+    });
+  };
+  afterEach(() => {
+    process.stderr.write = write;
+    resetKnownValueWarning();
+  });
+
+  test('a huge value is left out with a warning, and the others still match', () => {
+    capture();
+    const huge = 'hugevalue'.repeat(250_000);
+    const rule = knownValueRule(['wwwwxxxxyyyyzzzzaaaa', huge, huge.slice(1)]);
+    expect(sanitizeString('a wwwwxxxxyyyyzzzzaaaa b', rule)).toBe('a [REDACTED:known-value] b');
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).not.toContain('hugevalue');
+  });
+
+  test('many values build, credential-named first, and warn once with a count only', () => {
+    capture();
+    const first = 'credentialfirstvalue';
+    const many = Array.from({ length: 5000 }, (_, i) => `manyvalue${String(i).padStart(8, '0')}`);
+    const rule = knownValueRule([first, ...many]);
+    expect(sanitizeString(`x ${first} y`, rule)).toBe('x [REDACTED:known-value] y');
+    expect(sanitizeString(`x ${many.at(-1)} y`, rule)).toBe(`x ${many.at(-1)} y`);
+    knownValueRule(many);
+    expect(warnings).toEqual(['hive: 4489 known secret values were too large or too many to match exactly; the other redaction rules still apply.\n']);
+  });
+
+  test('two 1 MB .env values, which once broke the regex, no longer fail the rule', () => {
+    capture();
+    const dir = mkdtempSync(join(tmpdir(), 'hive-known-big-'));
+    try {
+      writeFileSync(join(dir, '.env'), `A_TOKEN=${'a'.repeat(900_000)}\nC_TOKEN=cccccccccccccccccccc\n`);
+      writeFileSync(join(dir, '.env.local'), `B_TOKEN=${'b'.repeat(900_000)}\n`);
+      const rule = new KnownValues({ env: {}, claudeConfig: join(dir, 'none.json') }).rule([dir]);
+      expect(sanitizeString('cccccccccccccccccccc', rule)).toBe('[REDACTED:known-value]');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+test('sanitizeDeep keeps its positional strict flag, as the auto-mode corpus build calls it', () => {
+  const key = 'Q7mZp2Lk9Wv4Rt8Yn3BsXc6Jd1Hf5Gq0';
+  expect(Object.keys(sanitizeDeep({ [key]: 1 }, true))).not.toContain(key);
+  expect(Object.keys(sanitizeDeep({ [key]: 1 }))).toContain(key);
 });

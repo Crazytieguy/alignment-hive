@@ -23,7 +23,7 @@ import { fileSessionSummary } from './session-facts';
 import { allSettledFirstError, chunk, mapBatched } from './batch';
 import { escapeRegExp } from './grep-prefilter';
 import { buildSessionMeta } from './session-format';
-import { sanitizeDeep, sanitizeRecord, sanitizeString } from './sanitize';
+import { sanitizeDeepWith, sanitizeRecord, sanitizeString } from './sanitize';
 import { KnownValues } from './known-values';
 import {
   computeSessionStatus,
@@ -346,7 +346,7 @@ export async function discoverWorkflowRuns(
   for (const [workflowRunId, data] of await readParseableRunBlobs(parent, cwds)) {
     if (onlyRunId !== undefined && workflowRunId !== onlyRunId) continue;
     // strict: see sanitizeDeep
-    const blob = redactHomePaths(sanitizeDeep(data, { strict: true, known: knownRule }), home);
+    const blob = redactHomePaths(sanitizeDeepWith(data, knownRule, true), home);
     runs.push({ row: extractWorkflowRunRow(workflowRunId, blob), blob });
   }
   return runs;

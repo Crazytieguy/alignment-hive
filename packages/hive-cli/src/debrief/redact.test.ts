@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'bun:test';
 import diffScript from '../../assets/review-diff.js' with { type: 'text' };
 import pageScript from '../../assets/review-page.js' with { type: 'text' };
@@ -159,6 +162,21 @@ test("a credential env var's value is a key on the page: evidence redacted, auth
     expect(findSecrets(`<p>${value}</p>`).map((hit) => hit.kind)).toEqual(['key']);
   } finally {
     delete process.env.DEBRIEF_TEST_API_KEY;
+    resetKnownValues();
+  }
+});
+
+test("plain config in the cwd's .env, like a model id, is not a secret on the page", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'debrief-known-'));
+  const before = process.cwd();
+  writeFileSync(join(dir, '.env'), 'ANTHROPIC_MODEL=claude-sonnet-4-5-20250929\nHF_MODEL=meta-llama/Llama-3.1-8B-Instruct\n');
+  process.chdir(dir);
+  resetKnownValues();
+  try {
+    expect(findSecrets('<p>Ran claude-sonnet-4-5-20250929 against meta-llama/Llama-3.1-8B-Instruct.</p>')).toEqual([]);
+  } finally {
+    process.chdir(before);
+    rmSync(dir, { recursive: true, force: true });
     resetKnownValues();
   }
 });

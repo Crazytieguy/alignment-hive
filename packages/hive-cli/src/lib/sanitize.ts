@@ -6,6 +6,7 @@
 // (sanitizeDeep). The debrief page marks spans from a narrower list through secretSpans.
 
 import { SECRET_RULES } from './secret-rules';
+import { knownValueMessages } from './messages';
 import type { SecretRule } from './secret-rules';
 
 /** What each shape below finds. */
@@ -20,11 +21,6 @@ const NAME = `(?:[A-Za-z0-9_-]*(?:${WORDS.join('|')})${SUFFIX}|authorization|coo
 /** A password's name: its value may be a plain word. */
 const PASS_NAME = `(?:[A-Za-z0-9_-]*passw(?:or)?d${SUFFIX})`;
 export const SECRET_NAME = new RegExp(`^${NAME}$`, 'i');
-/**
- * An env var whose value is a credential: a secret word ends the name (`OPENAI_API_KEY`, `GITHUB_TOKEN`, `DB_PASSWORD`),
- * so metadata about a secret (`TOKEN_FILE`, `SECRET_PATH`, `TOKEN_URL`) and words like `MAX_TOKENS` are not one.
- */
-const ENV_SECRET_NAME = new RegExp(`^[A-Za-z0-9_-]*(?:${[...WORDS, 'passphrase', 'secrets'].join('|')})$`, 'i');
 const PASS_NAME_RE = new RegExp(`^${PASS_NAME}$`, 'i');
 const RANDOM = (chars: string) => `(?=${chars}*\\d)(?=${chars}*[A-Za-z])`;
 /** What a redaction left: the page's markers and the upload placeholders. */
@@ -155,29 +151,104 @@ const SAFE_KEY_RULES: Array<SecretRule> = [...SECRET_SHAPES.filter((shape) => sh
 const UUID_VALUE = new RegExp(`^${UUID}$`, 'i');
 
 const KNOWN_VALUE_ID = 'known-value';
-/** Shorter values are too likely to be test stubs or ordinary words to redact everywhere they appear. */
-const MIN_KNOWN_VALUE_LENGTH = 16;
-/** The values of `env`'s credential vars, 16 characters or longer, longest first. */
+/**
+ * A value whose name says nothing is a known secret only from 16 characters: shorter ones are too likely to be test
+ * stubs or ordinary words to redact everywhere they appear. A value under a credential name counts from 8, matched
+ * as a whole token only (KNOWN_VALUE_TOKEN_LENGTH): the same floor as a password beside its name (PASS_VALUE).
+ */
+export const MIN_KNOWN_VALUE_LENGTH = 16;
+const MIN_CREDENTIAL_VALUE_LENGTH = 8;
+/** Well-known default passwords, 8+ characters: they protect nothing, and `postgres` alone fills a database session. */
+const DEFAULT_PASSWORDS = new Set(['postgres', 'postgresql', 'password', 'changeme']);
+/** Short credential words that count only as a whole name piece (`DB_PWD`, `ADMIN_PIN`); inside a piece they are other words (`spin`, `oauth`). */
+const CREDENTIAL_PIECES = ['pwd', 'pin', 'auth', 'dsn', 'creds', 'cookie', 'authorization'];
+/** A name whose pieces hold a credential word: WORDS end a piece (`DBPASSWORD`, `GITHUB_TOKEN`, `apiKey`), CREDENTIAL_PIECES are one. */
+const CREDENTIAL_NAME = new RegExp(`(?:^|_)(?:[a-z0-9]*(?:${[...WORDS, 'passphrase', 'secrets'].join('|')})|${CREDENTIAL_PIECES.join('|')})(?=_|$)`);
+/** A last piece naming metadata about a credential (`TOKEN_FILE`, `TOKEN_URL`, `SESSION_ID`, `SSH_AUTH_SOCK`), not the credential: judged by value instead. */
+const METADATA_LAST = /_(?:file|path|dir|url|uri|endpoint|host|domain|address|sock|socket|type|mode|name|id|header|prefix|expiry|expires|ttl|timeout|length|count|limit|max|min|size|enabled|version|region|scopes?)$/;
+/** Names whose values are never secrets: standard headers (IANA's registry) and the shell's working directories. */
+const NEVER_SECRET_NAMES = new Set(['content-type', 'content-length', 'accept', 'accept-language', 'accept-encoding', 'user-agent', 'pwd', 'oldpwd']);
+
+/** A name's pieces, lower-cased and joined by `_`: `X-Api-Key` and `xApiKey` are both `x_api_key`. */
+function namePieces(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+}
+/** A var or header name whose value is a credential, however plain the value looks. */
+export function credentialName(name: string): boolean {
+  if (NEVER_SECRET_NAMES.has(name.toLowerCase())) return false;
+  const pieces = namePieces(name);
+  return CREDENTIAL_NAME.test(pieces) && !METADATA_LAST.test(`_${pieces}`);
+}
+/** A name whose value is never a secret, whatever it looks like. */
+export function neverSecretName(name: string): boolean {
+  return NEVER_SECRET_NAMES.has(name.toLowerCase());
+}
+/** A credential-named value worth matching exactly: 8+ characters and not a well-known default. */
+export function credentialValue(value: string): boolean {
+  return value.trim().length >= MIN_CREDENTIAL_VALUE_LENGTH && !DEFAULT_PASSWORDS.has(value.trim().toLowerCase());
+}
+/** The values of `env`'s credential vars (credentialName, credentialValue). */
 export function envSecretValues(env: Record<string, string | undefined>): Array<string> {
   const values = new Set<string>();
   for (const [name, value] of Object.entries(env)) {
-    if (value !== undefined && value.length >= MIN_KNOWN_VALUE_LENGTH && ENV_SECRET_NAME.test(name)) values.add(value);
+    if (value !== undefined && credentialName(name) && credentialValue(value)) values.add(value);
   }
-  return [...values].sort((a, b) => b.length - a.length);
+  return [...values];
+}
+
+/** The matcher's budget: past it values are left out, not the build failed. Bun refuses an alternation of about 1 MB. */
+const MAX_KNOWN_VALUE_LENGTH = 8 << 10;
+const MAX_KNOWN_VALUES = 512;
+const MAX_KNOWN_TOTAL = 256 << 10;
+/** Values shorter than this are matched only as whole tokens: a short value is likely to occur inside a longer word or number. */
+const KNOWN_VALUE_TOKEN_LENGTH = MIN_KNOWN_VALUE_LENGTH;
+let knownValueWarned = false;
+/** For tests: the next skipped value warns again. */
+export function resetKnownValueWarning(): void {
+  knownValueWarned = false;
+}
+function warnKnownValues(message: string): void {
+  if (knownValueWarned) return;
+  knownValueWarned = true;
+  process.stderr.write(`${message}\n`);
 }
 /**
- * An exact match for each of `values` 16 characters or longer (longest first, so a value that contains another is
- * taken whole), or null when none is. Its regex is the only place the values live: never log or persist it.
+ * An exact match for each of `values` 8 characters or longer, or null when none is. Earlier values have priority under
+ * the budget (credential-named first); the regex takes them longest first, so a value that contains another is taken
+ * whole. Its regex is the only place the values live: never log or persist it, and a failure names counts only.
  */
 export function knownValueRule(values: Iterable<string>): SecretRule | null {
-  const kept = [...new Set(values)].filter((v) => v.length >= MIN_KNOWN_VALUE_LENGTH).sort((a, b) => b.length - a.length);
+  const kept: Array<string> = [];
+  let total = 0;
+  let skipped = 0;
+  for (const value of new Set(values)) {
+    if (value.length < MIN_CREDENTIAL_VALUE_LENGTH) continue;
+    if (value.length > MAX_KNOWN_VALUE_LENGTH || kept.length >= MAX_KNOWN_VALUES || total + value.length > MAX_KNOWN_TOTAL) {
+      skipped++;
+      continue;
+    }
+    kept.push(value);
+    total += value.length;
+  }
+  if (skipped > 0) warnKnownValues(knownValueMessages.skipped(skipped));
   if (kept.length === 0) return null;
-  const source = kept.map((v) => v.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&')).join('|');
+  const source = kept
+    .sort((a, b) => b.length - a.length)
+    .map((v) => {
+      const escaped = v.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+      return v.length < KNOWN_VALUE_TOKEN_LENGTH ? `(?<![A-Za-z0-9])${escaped}(?![A-Za-z0-9])` : escaped;
+    })
+    .join('|');
   try {
     return { id: KNOWN_VALUE_ID, regex: new RegExp(source, 'g') };
   } catch {
     // The engine's message quotes the pattern, which is the values themselves.
-    throw new Error('Could not build the known-secret-value rule');
+    warnKnownValues(knownValueMessages.failed(kept.length));
+    return null;
   }
 }
 /** Built on first use from process.env's credential vars: the known values when a caller passes none. */
@@ -386,7 +457,7 @@ const BETA_FLAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
  * Only that path of a top-level `api-request` record; a `betas` anywhere else is scanned as usual.
  */
 export function sanitizeRecord(record: Record<string, unknown>, known?: SecretRule | null): Record<string, unknown> {
-  const sanitized = sanitizeDeep(record, { known });
+  const sanitized = sanitizeDeepWith(record, known);
   const params = record.type === 'api-request' ? record.params : undefined;
   const betas = params !== null && typeof params === 'object' ? (params as Record<string, unknown>).betas : undefined;
   if (!Array.isArray(betas) || !betas.every((b) => typeof b === 'string' && BETA_FLAG.test(b))) return sanitized;
@@ -399,15 +470,23 @@ export function sanitizeRecord(record: Record<string, unknown>, known?: SecretRu
  * SAFE_KEYS values with SAFE_KEY_RULES only, sparing them the high-entropy net: the same names occur
  * inside tool inputs and results, which carry arbitrary values. `strict` also scans keys and gives SAFE_KEYS values the entropy
  * net: arbitrary script-built structures like workflow run blobs can carry a secret in either.
- * Subtrees below MAX_SANITIZE_DEPTH are dropped, not passed through. `known`: see withKnownValues.
+ * Subtrees below MAX_SANITIZE_DEPTH are dropped, not passed through.
  */
-export function sanitizeDeep<T>(value: T, opts: { strict?: boolean; known?: SecretRule | null } = {}, depth = 0): T {
-  const { strict = false, known } = opts;
+export function sanitizeDeep<T>(value: T, strict = false, depth = 0): T {
+  return deep(value, strict, undefined, depth);
+}
+
+/** `sanitizeDeep` with `known`, the exact match for the session's known secret values (see withKnownValues). */
+export function sanitizeDeepWith<T>(value: T, known: SecretRule | null | undefined, strict = false): T {
+  return deep(value, strict, known, 0);
+}
+
+function deep<T>(value: T, strict: boolean, known: SecretRule | null | undefined, depth: number): T {
   const redactText = (content: string) => redact(content, ALL_RULES, known);
   if (depth > MAX_SANITIZE_DEPTH) return TRUNCATED_PLACEHOLDER as T;
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return redactText(value) as T;
-  if (Array.isArray(value)) return value.map((item) => sanitizeDeep(item, opts, depth + 1)) as T;
+  if (Array.isArray(value)) return value.map((item) => deep(item, strict, known, depth + 1)) as T;
 
   if (typeof value === 'object') {
     const result: Record<string, unknown> = {};
@@ -422,7 +501,7 @@ export function sanitizeDeep<T>(value: T, opts: { strict?: boolean; known?: Secr
       } else {
         // In strict mode two keys redacting to the same placeholder collide (last one wins) —
         // acceptable: secrets must not survive as keys in the first place.
-        result[strict ? redactText(key) : key] = sanitizeDeep(val, opts, depth + 1);
+        result[strict ? redactText(key) : key] = deep(val, strict, known, depth + 1);
       }
     }
     return result as T;
