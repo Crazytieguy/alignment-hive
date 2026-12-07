@@ -13,7 +13,7 @@ use crate::state::{Dirs, create_private_dir};
 use std::os::unix::fs::PermissionsExt;
 
 /// The exact `CLIProxyAPI` version this router release is validated against.
-pub const UPSTREAM_VERSION: &str = "8.1.11";
+pub const UPSTREAM_VERSION: &str = "8.1.13";
 
 /// The release archive name for this platform and its sha256, vendored so
 /// downloads are verified against the pin rather than trusting the network
@@ -22,19 +22,19 @@ fn current_target() -> anyhow::Result<(&'static str, &'static str)> {
     Ok(match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => (
             "darwin_aarch64",
-            "4994f1238622e926bc2434ae4491d5bcadc1153726bc389da638d915de7d6ae4",
+            "353b042d28108547a2e8a1ea1b50b66fd04a9096681de4456f03df402ca40a8b",
         ),
         ("macos", "x86_64") => (
             "darwin_amd64",
-            "9ed9d7baa7ffa1adbfbd8805f276c1e35dc0f93616d26431ae5198ca6be18113",
+            "5f8bea6c505b74ab219b67d380760a71f485d3180ec551dd953707fce214569a",
         ),
         ("linux", "aarch64") => (
             "linux_aarch64",
-            "18ae208ace5df35ddf8ecfca82ef5dbf4aadedb02042ce4c836b5d7161934547",
+            "51cfbbeffd104fde7a3829116130453d8aae46e841666a0080c6960f2b3f96bf",
         ),
         ("linux", "x86_64") => (
             "linux_amd64",
-            "413014c2c65798a49ba4d2727c981da440fb856a8416ca92cd0a0b96aaa65af2",
+            "27b21577cc3b25b594a2b028d2e96b0f299b5e40e1d9722dff5a1cb7d0035ee8",
         ),
         (os, arch) => anyhow::bail!(
             "unsupported platform {os}/{arch}; model-router supports macOS and Linux on x86_64/aarch64"
