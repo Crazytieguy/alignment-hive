@@ -126,6 +126,12 @@ describe('stats', () => {
     expect(f.tokensPerS).toBeCloseTo(50, 9);
     expect(fitLatency([[1, 10], [2, 10]])).toEqual({ intercept: null, tokensPerS: null });
   });
+  test('fitLatency ignores a request stretched by sleep', () => {
+    const lat: Array<[number, number]> = [[2, 0], [3, 50], [4, 100], [5, 150], [6, 200], [1866, 105]];
+    const f = fitLatency(lat);
+    expect(f.intercept).toBeCloseTo(2, 9);
+    expect(f.tokensPerS).toBeCloseTo(50, 9);
+  });
 });
 
 const summary = (o: Partial<ArmSummary>): ArmSummary => ({

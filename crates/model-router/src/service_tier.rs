@@ -39,8 +39,9 @@
 //! both; it is unmeasured here. GPT-6.1 Sol and GPT-6 Astra keep the tier
 //! at `OpenAI` (up to 8x faster for 8x the usage); their twins are
 //! retired, still served but no longer offered. The body cannot carry it: `CLIProxyAPI`'s Claude
-//! translator keeps only `priority` (`normalizeCodexServiceTier`, 8.0.44
-//! through 8.0.69). So the router sends the twin's turns with
+//! translator kept only `priority` (`normalizeCodexServiceTier`, 8.0.44
+//! through 8.1.13; 8.1.15's `NormalizeCodexServiceTier` keeps `ultrafast`
+//! too, but the router strips the body's tier either way). So the router sends the twin's turns with
 //! [`ULTRAFAST_RELAY_HEADER`] instead, and the managed child's payload rule
 //! (`supervisor::upstream_config_yaml`) writes `service_tier: "ultrafast"`
 //! into the final upstream body of a request that carries it. That rule runs

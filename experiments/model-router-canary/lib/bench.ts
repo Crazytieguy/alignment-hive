@@ -389,21 +389,22 @@ export function median(xs: Array<number>): number {
   return s.length % 2 ? s[m]! : (s[m - 1]! + s[m]!) / 2;
 }
 
-/** Least-squares latency = intercept + outputTokens / tokensPerS; null when output sizes don't vary. */
+/**
+ * Theil–Sen fit of latency = intercept + outputTokens / tokensPerS; null when output sizes don't vary. Robust rather
+ * than least squares: one request the Mac slept through (half an hour for 100 tokens) swung a least-squares
+ * intercept by 15 s and raised a bench-latency warning on its own (run 2026-12-08T12-00-05Z).
+ */
 export function fitLatency(lat: Array<[number, number]>): { intercept: number | null; tokensPerS: number | null } {
-  const xs = lat.map(([, o]) => o);
-  const ys = lat.map(([t]) => t);
-  if (new Set(xs).size < 2) return { intercept: null, tokensPerS: null };
-  const mx = mean(xs);
-  const my = mean(ys);
-  let sxy = 0;
-  let sxx = 0;
-  for (let i = 0; i < xs.length; i++) {
-    sxy += (xs[i]! - mx) * (ys[i]! - my);
-    sxx += (xs[i]! - mx) ** 2;
+  const slopes: Array<number> = [];
+  for (let i = 0; i < lat.length; i++) {
+    for (let j = i + 1; j < lat.length; j++) {
+      const dx = lat[j]![1] - lat[i]![1];
+      if (dx !== 0) slopes.push((lat[j]![0] - lat[i]![0]) / dx);
+    }
   }
-  const slope = sxy / sxx;
-  return { intercept: my - slope * mx, tokensPerS: slope > 0 ? 1 / slope : null };
+  if (!slopes.length) return { intercept: null, tokensPerS: null };
+  const slope = median(slopes);
+  return { intercept: median(lat.map(([t, o]) => t - slope * o)), tokensPerS: slope > 0 ? 1 / slope : null };
 }
 
 /** Summarize one harbor job directory (`<jobs-dir>/<job-name>`): a port of analyze.py for Claude Code arms. */
