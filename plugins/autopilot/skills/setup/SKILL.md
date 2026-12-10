@@ -649,6 +649,8 @@ The autopilot plugin includes an autonomous mode that changes how Claude handles
 
 This means you can leave Claude running unattended in `acceptEdits` mode. If you need to approve a one-off command that isn't in your allow list, switch out of `acceptEdits` mode first (toggle with Shift+Tab).
 
+Since Claude Code 2.1.340, `acceptEdits` asks before every `mv`, so autonomous mode would deny every move. Enabling it also adds `Bash(mv *)` to the allow list. Moves outside the project's working directories still ask, and so does `mv` with flags (such as `-f`).
+
 **Question:**
 
 "Enable autonomous mode?"
@@ -694,6 +696,18 @@ Write `.claude/autopilot/state.json` with both keys:
 {
   "autonomous_mode": true|false,
   "deno_sandbox": true|false
+}
+```
+
+If the user enabled autonomous mode, add the `mv` rule to the settings file (use the same target file as Step 3), unless a rule allowing `mv` is already there:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(mv *)"
+    ]
+  }
 }
 ```
 

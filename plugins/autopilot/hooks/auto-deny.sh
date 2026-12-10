@@ -26,7 +26,8 @@ eval "$(echo "$input" | "$JQ" -r '.cwd as $cwd |
   "session_in_cwd=" + ([.permission_suggestions // [] | .[] | select(.destination == "session") | .rules[]? | .ruleContent | gsub("^/+"; "/") | gsub("/\\*\\*$"; "") | startswith($cwd)] | any | tostring),
   "rule_content=" + ([.permission_suggestions // [] | .[] | select(.type == "addRules" and .destination != "session") | .rules[]? | .ruleContent] | first // "" | @sh),
   "has_suggestions=" + (.permission_suggestions // [] | length > 0 | tostring),
-  "tool_name=" + (.tool_name // "" | @sh)
+  "tool_name=" + (.tool_name // "" | @sh),
+  "command=" + (.tool_input.command // "" | @sh)
 ')"
 
 if [ "$permission_mode" != "acceptEdits" ]; then
@@ -50,8 +51,14 @@ case "$rule_content" in
   deno-sandbox|deno-sandbox\ *|deno-sandbox:*|deno-sandbox-grant|deno-sandbox-grant\ *|deno-sandbox-grant:*) exit 0 ;;
 esac
 
-# Build context-aware deny message
-if [ -n "$rule_content" ]; then
+# Build context-aware deny message.
+# Since Claude Code 2.1.340, acceptEdits asks before every mv. Bash(mv *) restores moves inside
+# the working directories; moves outside them still ask, and mv with flags always asks.
+if [ "$tool_name" = "Bash" ] && [[ "$command" =~ ^[[:space:]]*mv[[:space:]]+- ]]; then
+  message="Command denied in autonomous mode. Claude Code always asks before an \`mv\` with flags, even when \`mv\` is allowed. Run it without flags, or report that it needs the user's approval."
+elif [[ "$rule_content" == "mv "* ]]; then
+  message="Command denied in autonomous mode. Claude Code asks before every \`mv\` in acceptEdits mode unless \`Bash(mv *)\` is in the allow list, and it is not. Propose adding \`Bash(mv *)\` to the project's allow list (moves outside the working directories still ask), and continue with other work meanwhile."
+elif [ -n "$rule_content" ]; then
   message="Command denied in autonomous mode. \`${rule_content}\` is not in the allow list. Use Skill(autopilot:resolve-denied-toolcall) to handle this."
 elif [ "$has_suggestions" = "true" ]; then
   message="Command denied in autonomous mode. Command likely contains variable references or field expressions that conflict with permission matching."
