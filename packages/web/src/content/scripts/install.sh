@@ -96,6 +96,19 @@ check_release_sum() {
   [ "$actual" = "$expected" ] || { echo "it doesn't match the release's SHA256SUMS (expected $expected, got $actual)"; return 1; }
 }
 
+# --- Step 0: Check OS ---
+# The jq and hive steps below only support Linux and macOS. Checking first keeps an unsupported OS,
+# such as Git Bash on Windows, from getting the marketplace and plugin before the install fails.
+
+check_os() {
+  local os
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  case "$os" in
+    linux|darwin) ;;
+    *) error "Unsupported OS: $os"; exit 1 ;;
+  esac
+}
+
 # --- Step 1: Check claude CLI ---
 
 check_claude() {
@@ -493,6 +506,7 @@ main() {
   info "alignment-hive installer"
   echo ""
 
+  check_os
   check_claude
   ensure_jq
   add_marketplace

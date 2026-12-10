@@ -1,0 +1,5 @@
+# Scripts bash runs keep LF line endings in every checkout, including a Windows clone with
+# core.autocrlf=true, as for Git Bash: bash reads a CR as part of each line.
+*.sh text eol=lf
+plugins/autopilot/scripts/deno-sandbox text eol=lf
+plugins/autopilot/scripts/deno-sandbox-grant text eol=lf

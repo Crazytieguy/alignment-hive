@@ -10,6 +10,8 @@ on:
       - 'packages/review-app/**'
       - 'plugins/debrief/**'
       - 'plugins/hive/**'
+      - 'packages/web/src/content/scripts/**'
+      - 'packages/web/tests/install-sh.test.ts'
   pull_request:
     # `stable` too: GitHub offers it as the base, and retarget-prs.yml moves the
     # pull request to `main` without starting this workflow again.
@@ -21,6 +23,8 @@ on:
       - 'packages/review-app/**'
       - 'plugins/debrief/**'
       - 'plugins/hive/**'
+      - 'packages/web/src/content/scripts/**'
+      - 'packages/web/tests/install-sh.test.ts'
 
 jobs:
   check:
@@ -57,3 +61,7 @@ jobs:
       # Mods' own tests (plugins/*/tests) need Claude Code's kit: `claude plugin test plugins/<name>`.
       - name: Test plugin hooks
         run: bun run --filter '@alignment-hive/plugins' test
+
+      # install.sh, run function by function in a scratch HOME (the rest of the web tests need Convex).
+      - name: Test install.sh
+        run: bun test ./packages/web/tests/install-sh.test.ts

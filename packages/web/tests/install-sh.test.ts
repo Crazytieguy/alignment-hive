@@ -190,3 +190,33 @@ describe("install.sh jq download", () => {
     expect(existsSync(join(home, ".cache", "alignment-hive", "jq"))).toBe(false);
   });
 });
+
+describe("install.sh OS check", () => {
+  let bins = 0;
+  /** A bin dir whose `uname` prints `os`, and whose claude, jq and curl log each call to $HOME/calls. */
+  function fakeOsBin(os: string): string {
+    const bin = join(root, `os-bin-${bins++}`);
+    mkdirSync(bin);
+    writeFileSync(join(bin, "uname"), `#!/bin/bash\necho ${os}\n`);
+    for (const tool of ["claude", "jq", "curl"]) writeFileSync(join(bin, tool), `#!/bin/bash\necho "${tool} $*" >> "$HOME/calls"\n`);
+    for (const tool of ["uname", "claude", "jq", "curl"]) chmodSync(join(bin, tool), 0o755);
+    return bin;
+  }
+
+  test("Git Bash, MSYS2 and Cygwin stop before anything is touched", () => {
+    for (const os of ["MINGW64_NT-10.0-26200", "MSYS_NT-10.0-26100", "CYGWIN_NT-10.0-26100"]) {
+      const home = scratchHome();
+      const result = runInstaller(home, "main", { path: `${fakeOsBin(os)}:${process.env.PATH}`, mayFail: true });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(`Unsupported OS: ${os.toLowerCase()}`);
+      expect(readdirSync(home)).toEqual([]);
+    }
+  });
+
+  test("Linux and macOS pass", () => {
+    for (const os of ["Linux", "Darwin"]) {
+      const result = runInstaller(scratchHome(), "check_os", { path: `${fakeOsBin(os)}:${process.env.PATH}` });
+      expect(result).toEqual({ exitCode: 0, stdout: "", stderr: "" });
+    }
+  });
+});
