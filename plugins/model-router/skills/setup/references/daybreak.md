@@ -13,15 +13,17 @@ the overview, and mention that `gpt-6-sol` is the GPT route to try for
 legitimate security work the newer models refuse (the
 `delegating-to-models` skill's `references/safeguards.md`).
 
-What an approval covers, by routing ID (that overview, 2026-11-18):
+What an approval covers, by routing ID (that overview, 2026-12-12):
 
 - **Daybreak Blue**: `gpt-6-luna`, `gpt-6-sol` and, of the earlier models,
   `gpt-5.6-sol` (the overview names no other built-in route). Of the
   shipped agents and `/model` rows only Luna's is among them; the others
   are built-in routes reached by routing ID.
 - **Daybreak Red**: those, and `gpt-6.1-sol`, `gpt-6.1-terra`,
-  `gpt-6-astra`, `gpt-6.2-sol` and `gpt-6.2-astra`. Red's cyber-specialised
-  models (GPT-5.6 Cyber, GPT-6 Cyber) can't be routed.
+  `gpt-6-astra`, `gpt-6.2-sol`, `gpt-6.2-astra` and `gpt-6.3-astra` (for
+  the last, Blue access inside a Red-approved workspace or organization
+  is enough). Red's cyber-specialised models (GPT-5.6 Cyber, GPT-6
+  Cyber) can't be routed.
 
 Blue and Red are approval levels: which one the user has decides which
 routes are covered. The program a request selects has its own name, and
@@ -38,8 +40,8 @@ Before asking what they want, tell the user:
   decides. On an API project OpenAI then applies
   Daybreak by itself where the project has the access the model needs:
   to `gpt-6-sol` and `gpt-6-luna` (Blue or Red) and, of Red's, only to
-  `gpt-6-astra` and `gpt-6.1-sol`; `gpt-6.1-terra` and the 6.2 routes get
-  it only when the request selects it. OpenAI doesn't say what a ChatGPT
+  `gpt-6-astra` and `gpt-6.1-sol`; `gpt-6.1-terra` and the 6.2 and 6.3
+  routes get it only when the request selects it. OpenAI doesn't say what a ChatGPT
   sign-in gets. So their requests through the router may already be
   Daybreak sessions.
 - **Data use.** On a personal ChatGPT account (Free, Plus, Pro), OpenAI
@@ -69,7 +71,8 @@ Before asking what they want, tell the user:
   Nobody has selected a Daybreak program through the router on an account
   that has one. Ask them to report how it goes: `/hive:feedback` with the
   hive plugin, or an issue on github.com/Crazytieguy/alignment-hive.
-- **What it covers.** With Blue, of the shipped agents only Luna's; with
+- **What it covers.** With Blue, of the shipped agents only Luna's (and
+  GPT-6.3 Astra's in a Red-approved workspace or organization); with
   Red, all of them. Where OpenAI already applies Daybreak ("Right now"),
   choosing Daybreak may change nothing, and choosing standard safeguards
   is what changes those routes.

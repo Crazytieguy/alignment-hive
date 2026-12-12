@@ -19,12 +19,12 @@ mitigations.
 Daybreak, OpenAI's trusted-access program for verified defenders, gives
 an approved account fewer cyber refusals: with Daybreak Blue on GPT-6
 Luna, GPT-6 Sol and earlier models; with Daybreak Red also on GPT-6.1
-Terra, GPT-6.1 Sol, GPT-6 Astra and the 6.2 models. The router selects
-Daybreak or standard safeguards on a route once the user has set that up
+Terra, GPT-6.1 Sol, GPT-6 Astra and the 6.2 and 6.3 models. The router
+selects Daybreak or standard safeguards on a route once the user has set that up
 (the setup skill's `references/daybreak.md`), and the `daybreak` line of
 the router's `doctor`, when there is one, names what each route selects;
 a route that selects neither leaves the choice to OpenAI.
-[OpenAI overview, read 2026-11-18](https://help.openai.com/en/articles/20001258).
+[OpenAI overview, read 2026-12-12](https://help.openai.com/en/articles/20001258).
 
 - **Fable 5.2 / Mythos 5.2** — the same model at two safeguard levels:
   Fable 5.2 is generally available, Mythos 5.2 through Anthropic's
@@ -77,13 +77,19 @@ a route that selects neither leaves the choice to OpenAI.
   RSP thresholds.
   [Anthropic, 2026-10-07](https://www.anthropic.com/claude-haiku-5-5);
   [system card, 2026-10-07](https://www.anthropic.com/claude-haiku-5-5-system-card).
-- **GPT-6.2 Astra / GPT-6.2 Sol** — Critical in cyber and High in
-  bio/chem, behind OpenAI's strictest cyber boundary so far: refusals
-  cover more dual-use requests, including autonomous vulnerability
+- **GPT-6.3 Astra** — Critical in cyber and High in bio/chem, with
+  tighter default restrictions on higher-risk cyber help than the models
+  before it, which OpenAI says may block legitimate work more often than
+  intended. Only Daybreak in a Red-approved workspace or organization
+  reduces its cyber refusals.
+  [System card, 2026-12-11](https://deploymentsafety.openai.com/gpt-6-3-astra);
+  [launch post](https://openai.com/index/introducing-gpt-6-3-astra/).
+- **GPT-6.2 Sol** — Critical in cyber and High in bio/chem, behind a
+  stricter cyber boundary than the models before it: refusals cover more dual-use requests, including autonomous vulnerability
   discovery and chained exploit development, and OpenAI says this will
   restrict some legitimate vulnerability research and security testing.
   Dual-use biology restrictions were tightened too. Of the Daybreak
-  levels above, only Red reduces their cyber refusals.
+  levels above, only Red reduces its cyber refusals.
   [System card, 2026-11-17](https://deploymentsafety.openai.com/gpt-6-2-astra-sol);
   [launch post](https://openai.com/index/introducing-gpt-6-2-astra-sol/).
 - **GPT-6.1 Terra** — Critical in cyber and High in bio/chem, a step

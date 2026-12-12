@@ -135,16 +135,16 @@ works until the binary resolves.
    --apply --project-dir <project>`. It edits `modelPicker` in
    `~/.claude/settings.json` (the only file Claude Code reads it from):
    adds the shipped GPT routes' rows with their `modelSettings` windows,
-   replaces rows of GPT models that are no longer shipped, keeps every
+   replaces rows of superseded GPT routes, keeps every
    other row, and replaces an earlier install's
    `ANTHROPIC_CUSTOM_MODEL_OPTION` pair. When
    it prints `"applied": false`, its `reason` says what needs the user.
    `--fast` adds the optional Fast twins' rows (1.5–2x faster; 2x the
-   usage on the 6.2 models, 2.5x on Terra and Luna),
+   usage on GPT-6.3 Astra and GPT-6.2 Sol, 2.5x on Terra and Luna),
    also offered by the session-start notice; add them in setup only when
    the user asks.
-   Ultrafast (GPT-6.2 Sol and GPT-6.2 Astra, up to 4.5x faster for 6x the
-   usage) needs a plan that has it: Pro $200 (Sol only), Pro $500, some
+   Ultrafast (GPT-6.2 Sol, up to 4.5x faster for 6x the
+   usage) needs a plan that has it: Pro $200, Pro $500, some
    Enterprise and Edu, or an API key (at API Ultrafast prices; the router
    doesn't check the key's access). With a managed CLIProxyAPI the
    router always serves the `-ultrafast` routes and refuses a twin's
@@ -172,8 +172,8 @@ works until the binary resolves.
    don't go through the gateway; and Claude Code below 2.1.242 (`claude
    --version`), where `modelPicker` is untested.
    ```json
-   "ANTHROPIC_CUSTOM_MODEL_OPTION": "gpt-6.2-astra",
-   "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "GPT-6.2 Astra"
+   "ANTHROPIC_CUSTOM_MODEL_OPTION": "gpt-6.3-astra",
+   "ANTHROPIC_CUSTOM_MODEL_OPTION_NAME": "GPT-6.3 Astra"
    ```
 6. Tell the user to restart Claude Code sessions (settings are read at
    startup), and that the GPT agents and `delegating-to-models` skill are now

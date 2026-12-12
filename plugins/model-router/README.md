@@ -17,7 +17,7 @@ It runs a small loopback Anthropic-format gateway on your machine:
   `api.anthropic.com`, with your existing claude.ai OAuth login and
   subscription billing untouched.
 - Requests for an explicit allowlist of GPT routing IDs (e.g.
-  `gpt-6.2-astra`) are stripped of all Anthropic credentials and
+  `gpt-6.3-astra`) are stripped of all Anthropic credentials and
   forwarded to a supervised local [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
   instance, which translates them to the Codex protocol under your
   Codex login or API key.
@@ -27,20 +27,21 @@ present themselves as Claude.
 
 ## What you get
 
-- GPT subagents — `gpt-6.2-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`,
+- GPT subagents — `gpt-6.3-astra`, `gpt-6.2-sol`, `gpt-6.1-terra`,
   `gpt-6-luna` — usable from any project at any reasoning effort, which
   Claude sets per call (Claude Code 2.1.292+), and as models in Workflow
   scripts.
-- Adversarial code and plan reviewers on GPT-6.2 Sol, with prompts tuned
+- Adversarial code and plan reviewers on GPT-6.3 Astra, with prompts tuned
   to push back on what Claude wrote.
 - A `delegating-to-models` skill that helps Claude pick the model and
   effort when delegating.
 - A `-fast` twin of each GPT subagent (e.g. `gpt-6.2-sol-fast`) on
-  Codex's fast tier: 1.5–2x faster for 2–2.5x the usage. Claude Code's own
+  Codex's fast tier: 1.5–2x faster for 2–2.5x the usage (OpenAI's figure;
+  a measured gain can be smaller). Claude Code's own
   `/fast` doesn't reach GPT routes.
-- On plans with OpenAI's Ultrafast tier, `-ultrafast` twins of GPT-6.2 Sol
-  and Astra: up to 4.5x faster for 6x the usage. The session-start notice
-  offers them when your plan has them.
+- On plans with OpenAI's Ultrafast tier, an `-ultrafast` twin of GPT-6.2
+  Sol: up to 4.5x faster for 6x the usage. The session-start notice
+  offers it when your plan has the tier.
 - Optional Grok, Muse, Gemini and open-weights models (Kimi, GLM, ...),
   added during `/model-router:setup`. Grok and Muse use your own xAI or
   Muse Code subscription login; Gemini uses a Google AI Studio API key.

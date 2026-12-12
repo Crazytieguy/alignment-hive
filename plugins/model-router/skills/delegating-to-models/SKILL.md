@@ -14,9 +14,9 @@ rather than following rules mechanically.
 
 Compare models by cost per task, not price per token: tokenizers differ,
 and models spend very different numbers of tokens on the same work.
-Artificial Analysis's index (independent, November 2026) gives a rough
-guide: score, then the API cost of running the whole index, cache reads
-included. Fable, Opus and Sonnet results include their safety
+Artificial Analysis's index (independent, November 2026; December for
+gpt-6.3-astra) gives a rough guide: score, then the API cost of running
+the whole index, cache reads included. Fable, Opus and Sonnet results include their safety
 fallbacks (requests a classifier moves to an older model); Haiku's leave
 out its 5x rate past 100k tokens (see its note).
 
@@ -26,14 +26,14 @@ out its 5x rate past 100k tokens (see its note).
 | Opus 5.5 | 48 / $2,031 | 52 / $2,716 | 57 / $4,766 |
 | Sonnet 5.5 | 31 / $679 | 42 / $1,268 | 50 / $2,903 |
 | Haiku 5.5 | 25 / $73 | 30 / $121 | 35 / $193 |
-| gpt-6.2-astra | 57 / $1,457 | 60 / $2,007 | 62 / $2,484 |
+| gpt-6.3-astra | 57 / $1,145 | 61 / $1,937 | 62 / $2,716 |
 | gpt-6.2-sol | 53 / $405 | 55 / $553 | 56 / $698 |
 | gpt-6.1-terra | 38 / $190 | 42 / $267 | 45 / $400 |
 | gpt-6-luna | 18 / $40 | 21 / $63 | 23 / $86 |
 
 On agentic coding in each lab's own harness (Artificial Analysis's
 Coding Agent Index), the best Fable 5.2 and Opus 5.5 runs score about
-58, against about 53 for 6.2 Astra and 50 for 6.2 Sol.
+58, against about 55 for 6.3 Astra and 50 for 6.2 Sol.
 
 Subscriptions change the picture. Claude plans buy far more
 API-equivalent usage per dollar than ChatGPT plans: community
@@ -68,25 +68,20 @@ Whatever the model, the delegation prompt should state:
 - what counts as done, including which checks to run;
 - whether being blocked should be reported back or worked around.
 
-The 6.2 models may stop to suggest a next step and wait for
-confirmation when intent is unclear. In OpenAI's targeted tests, 6.2
-Astra left a known blocker out of its report about twice as often as
-its predecessor, and a failed tool about three times as often. Codex's
-own instructions counter this, but routed requests don't carry them, so
-a prompt for a general-purpose 6.2 agent should also:
+In OpenAI's targeted tests, 6.3 Astra left a known blocker out of its
+report, or misstated it, in about a fifth of runs without Codex's own
+instructions. Routed requests don't carry those instructions, so a
+prompt for a general-purpose GPT agent should also:
 
 - say that nobody can answer questions mid-run: proceed on stated,
   reversible assumptions and put open questions in the final report;
 - ask for a self-contained report listing what blocked it or failed,
   decisions made without guidance, and known flaws;
-- say not to add files, tests, docs or config changes nobody asked for;
-- leave out instructions to be brief: the 6.2 models already are, and
-  OpenAI suspects its own push for concision may be behind the omitted
-  blockers.
+- say not to add files, tests, docs or config changes nobody asked for.
 
 Claude and GPT models have decorrelated strengths and weaknesses: the
 mistakes one family makes, the other tends to catch. For review of plans
-or work authored by Claude, run GPT-6.2 Sol as the minimum (the shipped
+or work authored by Claude, run GPT-6.3 Astra as the minimum (the shipped
 `model-router:adversarial-code-reviewer` and `model-router:plan-reviewer`
 agents run on it), then add reviewers on other models, the authoring
 model included. Each added model makes the review more thorough, but reviewers
@@ -98,9 +93,9 @@ have been the hardest to prompt-inject: Opus 5.5 near 1% attack success
 over 15 attempts, Sonnet 5.5 3.4%, Fable 5.2 4.1% and Haiku 5.5 7.1%. A
 Claude session that a safety classifier drops to Opus 4.8 loses much of
 that robustness; Anthropic attributes most of Fable 5.2's higher rate to
-such fallbacks. Where the 6.2 GPT models sit is uncertain: OpenAI
-reports large gains over earlier GPT models against its own attacker, but there
-is no comparable independent result yet. Claude Code's auto mode adds its
+such fallbacks. Where the GPT models sit is uncertain: OpenAI's
+own tests give 6.3 Astra mixed results against 6.2, and there is no
+comparable independent result yet. Claude Code's auto mode adds its
 own classifier pass over tool calls for whichever model is running, a
 layer these benchmark rates don't measure. Relevant when a
 task involves browsing untrusted websites or processing untrusted
@@ -122,8 +117,8 @@ guide: low for quick drafts to iterate on, medium for most feature work,
 high where verification matters. Treat xhigh as the ceiling: on
 Artificial Analysis's index, max adds between half a point and six
 points over xhigh for 1.6–2.7x the cost on every model in the Cost
-dynamics table, which shows what each step costs per model. The 6.2
-models reject `none`.
+dynamics table, which shows what each step costs per model. Through
+the router, `none` runs at low on 6.3 Astra and 6.2 Sol.
 
 ## Model notes
 
@@ -144,14 +139,10 @@ models reject `none`.
   can stop with doable work left or conclude on thin evidence. Effort:
   medium by default, high for hard ones; at high and above it does more on
   its own, and high costs about twice medium. Mind the Fable usage cap.
-- **gpt-6.2-astra** — the strongest GPT model, within a few points of
-  Fable 5.2 on Artificial Analysis's index for under half of Fable's
-  cost there at medium and a fifth at xhigh. Its main role here is an
-  extra decorrelated reviewer on consequential work. Launch-day reports (a few reviewers; not measured
-  here) are mixed: praise for code review, 3D and computer use;
-  complaints about long builds that stop early or loop, and write-ups
-  that are hard to follow. Effort: medium by default, high or xhigh for
-  hard ones.
+- **gpt-6.3-astra** — the strongest GPT model, within a point of Fable
+  5.2 on Artificial Analysis's index for about a third of Fable's cost
+  there at medium and a quarter at xhigh. The shipped reviewers run on
+  it. Effort: medium by default, high for hard ones.
 - **gpt-6.2-sol** — the everyday GPT model, also good for self-contained
   non-coding work such as audits. At medium it scores above Opus 5.5 at
   high on Artificial Analysis's index for under a sixth of the cost.
@@ -274,7 +265,7 @@ for them yet.
 
 The Agent tool's `model` parameter only accepts Claude models. For GPT,
 use the shipped agents, whose agent types carry the plugin's prefix:
-`model-router:gpt-6.2-astra`, `model-router:gpt-6.2-sol`,
+`model-router:gpt-6.3-astra`, `model-router:gpt-6.2-sol`,
 `model-router:gpt-6.1-terra`, `model-router:gpt-6-luna`. In Workflow, pass
 the bare route as the model: `agent(prompt, {model: 'gpt-6.2-sol', effort:
 'medium'})`. The Grok, Muse and Gemini families have per-user agents that
@@ -293,6 +284,6 @@ faster for more usage, as its description says. Use one only when speed
 matters more than usage, such as a result the user is waiting on right
 now.
 
-On plans that have OpenAI's Ultrafast tier, the user may have added
-`gpt-6.2-sol-ultrafast` and `gpt-6.2-astra-ultrafast` agents: up to 4.5x
-faster for 6x the usage. Use one only when the user asks for Ultrafast.
+On plans that have OpenAI's Ultrafast tier, the user may have added a
+`gpt-6.2-sol-ultrafast` agent: up to 4.5x faster for 6x the usage. Use
+it only when the user asks for Ultrafast.
