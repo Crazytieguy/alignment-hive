@@ -22,14 +22,28 @@ for a *different* machine is enabled: those bundle one target's binary, so the
 wrong one cannot run and the MCP server will not start. It prints the entry
 that should be there, e.g. `remote-kernels-aarch64-apple-darwin`.
 
-Fix it by editing whichever settings file enables the wrong key: replace it
-with `<printed-name>@alignment-hive`, keeping the value `true`. Exactly one
-remote-kernels key may be enabled across all settings files — the plain
-`remote-kernels@alignment-hive` and any platform entry declare the same MCP
-server, so two of them load twice. A platform key belongs only in a
-machine-local settings file; if the wrong one came from a checked-in
-`.claude/settings.json`, moving it to `.claude/settings.local.json` is the fix,
-and collaborators need to add the entry for their own machines.
+Fix it with the claude CLI — editing `enabledPlugins` by hand installs
+nothing (platform entries are archive-sourced and never load without a real
+install):
+
+1. Read all settings files (`~/.claude/settings.json`,
+   `~/.claude/settings.local.json`, `.claude/settings.json`,
+   `.claude/settings.local.json`) and note every enabled remote-kernels key,
+   plain or platform-specific.
+2. Run `claude plugin install <printed-name>@alignment-hive` with
+   `--scope user` if any of those keys is in `~/.claude/settings.json` or
+   `~/.claude/settings.local.json`, else `--scope local`. Never
+   `--scope project`: a checked-in platform key breaks teammates on other
+   platforms.
+3. Verify: exit 0 and the entry appears in `claude plugin list`. On failure,
+   remove nothing — report and stop.
+4. Remove every other remote-kernels key from every settings file, so the
+   entry the install just wrote is the only one enabled — the plain
+   `remote-kernels@alignment-hive` and any platform entry declare the same MCP
+   server, so two of them load twice. A key in a checked-in
+   `.claude/settings.json` is the exception: removing it takes the plugin
+   away from collaborators, so ask first. If the user would rather keep it,
+   leave that file alone and run `claude plugin disable <key> --scope local`.
 
 Then tell the user to restart Claude Code and re-run this skill.
 

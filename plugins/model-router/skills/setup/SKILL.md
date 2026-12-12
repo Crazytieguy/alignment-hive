@@ -39,10 +39,10 @@ install):
    `model-router@alignment-hive` and any platform entry define the same
    commands, skills and agents, so two of them load two copies.
    `~/.claude/settings.local.json` is never read by the plugin loader;
-   remove any model-router key there too. If a key sits in a checked-in
-   `.claude/settings.json`, warn first: removing it takes the plugin away
-   from collaborators, who will each need to install the entry for their
-   own machines.
+   remove any model-router key there too. A key in a checked-in
+   `.claude/settings.json` is the exception: removing it takes the plugin
+   away from collaborators, so ask first. If the user would rather keep it,
+   leave that file alone and run `claude plugin disable <key> --scope local`.
 
 Then tell the user to restart Claude Code and re-run this skill. Nothing else
 here works until the binary resolves.
