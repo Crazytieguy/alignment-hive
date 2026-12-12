@@ -1,10 +1,13 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expect, test } from 'bun:test';
 import diffScript from '../../assets/review-diff.js' with { type: 'text' };
 import pageScript from '../../assets/review-page.js' with { type: 'text' };
 import diffCss from '../../assets/review-diff.css' with { type: 'text' };
 import pageCss from '../../assets/review-page.css' with { type: 'text' };
 import codeCss from '../../assets/review-code.css' with { type: 'text' };
-import { resetEnvSecretValues } from '../lib/sanitize';
+import { resetKnownValues } from '../lib/known-values';
 import { syntheticSecret } from './fixtures';
 import { SECRET_NAME, auditPage, findSecrets, findSecretsInValue, redactText, redactValue } from './redact';
 import type { SecretKind } from './redact';
@@ -153,12 +156,27 @@ test('the renderer\'s own scripts and styles carry nothing the audit would flag'
 test("a credential env var's value is a key on the page: evidence redacted, authored text refused", () => {
   const value = 'aaaabbbbccccddddeeee';
   process.env.DEBRIEF_TEST_API_KEY = value;
-  resetEnvSecretValues();
+  resetKnownValues();
   try {
     expect(redactText(`got ${value} back`).text).toBe('got [key] back');
     expect(findSecrets(`<p>${value}</p>`).map((hit) => hit.kind)).toEqual(['key']);
   } finally {
     delete process.env.DEBRIEF_TEST_API_KEY;
-    resetEnvSecretValues();
+    resetKnownValues();
+  }
+});
+
+test("plain config in the cwd's .env, like a model id, is not a secret on the page", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'debrief-known-'));
+  const before = process.cwd();
+  writeFileSync(join(dir, '.env'), 'ANTHROPIC_MODEL=claude-sonnet-4-5-20250929\nHF_MODEL=meta-llama/Llama-3.1-8B-Instruct\n');
+  process.chdir(dir);
+  resetKnownValues();
+  try {
+    expect(findSecrets('<p>Ran claude-sonnet-4-5-20250929 against meta-llama/Llama-3.1-8B-Instruct.</p>')).toEqual([]);
+  } finally {
+    process.chdir(before);
+    rmSync(dir, { recursive: true, force: true });
+    resetKnownValues();
   }
 });

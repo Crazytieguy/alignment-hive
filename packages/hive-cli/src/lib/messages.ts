@@ -598,3 +598,10 @@ export const reviewHtmlMessages = {
   invalidJson: 'A JSON value for the page is not serializable.',
   redGreen: 'Raw HTML uses red/green literals without detected labels or patterns; add a non-color cue.',
 };
+
+/** The known-value matcher's warnings: counts only, never a value. */
+export const knownValueMessages = {
+  skipped: (count: number) =>
+    `hive: ${count} known secret value${count === 1 ? ' was' : 's were'} too large or too many to match exactly; the other redaction rules still apply.`,
+  failed: (count: number) => `hive: could not build the exact match for ${count} known secret values; the other redaction rules still apply.`,
+};
