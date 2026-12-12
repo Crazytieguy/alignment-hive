@@ -24,7 +24,9 @@ use serde_json::json;
 use tokio::net::TcpListener;
 
 use crate::capture::{CaptureSink, RequestCapture, StreamingCapture, redact_headers};
-use crate::config::{Config, ModelFamily, MuseMode, UpstreamMode, WebSearchMode};
+use crate::config::{
+    Config, ModelFamily, MuseMode, UpstreamMode, WebSearchMode, is_built_in_gpt_route,
+};
 use crate::headers;
 use crate::overflow::OverflowRewrite;
 use crate::routing::{RoutingDecision, ThreadRequest, decide, substitute_model};
@@ -468,22 +470,12 @@ async fn handle(state: AppState, request: Request) -> Response {
         .await;
     }
 
-    // A route that asked for sub-provider pinning and has no selection is
-    // not in the child config either; answering here keeps the reason
-    // attached to the failure instead of the child's generic 400.
-    if let Some(route) = decision.route
-        && let Some(wanted) = route.unserved_min_window()
-    {
+    if let Some(reason) = unserved_reason(&state.config, &decision) {
         return local_error_response(
             &state,
             StatusCode::NOT_FOUND,
             "not_found_error",
-            &format!(
-                "{} is not served: it wants sub-providers serving at least {wanted} tokens and \
-                 the service's last lookup found none that qualify; lower min-context-window or \
-                 run `model-router verify-providers`, then `model-router service restart`",
-                route.routing_id
-            ),
+            &reason,
             capture,
         )
         .await;
@@ -497,6 +489,40 @@ async fn handle(state: AppState, request: Request) -> Response {
         None => claude_response(&state, &parts, body, &decision, capture).await,
         Some(route) => gpt_response(&state, &parts, body, &route, capture).await,
     }
+}
+
+/// Why a request names a model this router knows but doesn't serve, if it
+/// does: answered here with the reason, not left to fail upstream.
+/// - A route pinned to sub-providers with no selection is not in the child
+///   config either, which would answer a generic 400.
+/// - A built-in GPT model with no route would otherwise go to Anthropic,
+///   prompt and all, only to be told the model doesn't exist: the
+///   deprecated `[[models]]` block leaves it out, or it is a twin the
+///   router doesn't serve (a retired model's that never shipped).
+fn unserved_reason(config: &Config, decision: &RoutingDecision<'_>) -> Option<String> {
+    if let Some(route) = decision.route {
+        let wanted = route.unserved_min_window()?;
+        return Some(format!(
+            "{} is not served: it wants sub-providers serving at least {wanted} tokens and the \
+             service's last lookup found none that qualify; lower min-context-window or run \
+             `model-router verify-providers`, then `model-router service restart`",
+            route.routing_id
+        ));
+    }
+    let model = decision
+        .model
+        .as_deref()
+        .filter(|model| is_built_in_gpt_route(model))?;
+    Some(if config.legacy_models_block {
+        format!(
+            "{model} is not served: the config's deprecated [[models]] block replaces the \
+             built-in routes and doesn't list it; move its entries into [[model-overrides]] \
+             (one entry per routing-id, merged with any already there), check the config with \
+             `model-router doctor`, then run `model-router service restart`"
+        )
+    } else {
+        format!("{model} is not served: `model-router doctor` lists the routes that are")
+    })
 }
 
 /// Why a request is not forwarded, as the client is told.
@@ -1793,6 +1819,36 @@ fn upstream_url(base: &str, uri: &Uri) -> String {
 mod tests {
     use super::*;
     use crate::config::{CaptureConfig, ModelRoute, UpstreamConfig, UpstreamMode};
+
+    #[test]
+    fn an_unserved_gpt_model_is_named_with_why() {
+        let reason = |source: &str, model: &str| {
+            let config = crate::config::parse_and_prepare(source);
+            let body = format!(r#"{{"model":"{model}"}}"#);
+            unserved_reason(&config, &decide(&config, body.as_bytes()))
+        };
+        // Served, a Claude model, and a non-GPT built-in are not this
+        // function's business.
+        assert_eq!(reason("", "gpt-6.3-astra"), None);
+        assert_eq!(reason("", "claude-opus-5-5"), None);
+        assert_eq!(reason("", "grok-4.7"), None);
+        // A twin of a retired model that never shipped one.
+        let never = reason("", "gpt-5.6-sol-fast").unwrap();
+        assert!(never.contains("model-router doctor"), "{never}");
+        let legacy = "[[models]]\nrouting-id = \"gpt-6.2-sol\"\nupstream-model = \"gpt-6.2-sol\"\ndisplay-name = \"GPT-6.2 Sol\"\n";
+        let missing = reason(legacy, "gpt-6.3-astra").unwrap();
+        assert!(missing.contains("[[model-overrides]]"), "{missing}");
+        assert_eq!(reason(legacy, "gpt-6.2-sol"), None);
+        // With overrides beside the block, a plain rename would leave two
+        // entries for one routing-id, which the config refuses to load: the
+        // answer says to merge, and to check before restarting.
+        let mixed = format!(
+            "{legacy}[[model-overrides]]\nrouting-id = \"gpt-6.2-sol\"\ndisplay-name = \"Sol\"\n"
+        );
+        let missing = reason(&mixed, "gpt-6.3-astra").unwrap();
+        assert!(missing.contains("one entry per routing-id"), "{missing}");
+        assert!(missing.contains("`model-router doctor`, then"), "{missing}");
+    }
     use tower::ServiceExt;
 
     async fn held_stream(State(started): State<Arc<tokio::sync::Notify>>) -> Body {

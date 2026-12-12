@@ -12,9 +12,10 @@
 //!   general-purpose model the guide lists takes `daybreak_blue`:
 //!   `gpt-6-sol` and `gpt-6-luna` with Blue or Red approval, and
 //!   `gpt-6-astra`, `gpt-6.1-sol`, `gpt-6.1-terra` and the 6.2 models with
-//!   Red approval only. `daybreak_red` is for the cyber-specialised
-//!   models; a program the model does not take is `400
-//!   invalid_access_program`.
+//!   Red approval only, and so does `gpt-6.3-astra` (the help center's
+//!   tier table, read 2026-12-12; the guide doesn't list it yet).
+//!   `daybreak_red` is for the cyber-specialised models; a program the
+//!   model does not take is `400 invalid_access_program`.
 //! - An explicit Daybreak program the model or the account lacks fails the
 //!   request (`400 unsupported_access_program`, `403
 //!   access_program_not_enabled`) instead of falling back to standard.
@@ -23,8 +24,10 @@
 //!   project has the access the model needs: to `gpt-6-sol` and
 //!   `gpt-6-luna` (Blue or Red), and to `gpt-6-astra` and `gpt-6.1-sol`
 //!   (Red). From `gpt-6.1-terra` on (the 6.2 models included) a request
-//!   without it gets standard safeguards. Nothing documents what the
-//!   `ChatGPT` sign-in's backend does without it.
+//!   without it gets standard safeguards, and the help center says the
+//!   same of every model from `gpt-6.1-terra` on, which covers
+//!   `gpt-6.3-astra`. Nothing documents what the `ChatGPT` sign-in's
+//!   backend does without it.
 //! - On a personal account, `OpenAI` may train on the content of a Daybreak
 //!   session even with model training turned off
 //!   (<https://help.openai.com/en/articles/7730893-data-controls-faq>).
@@ -48,7 +51,7 @@
 //! - On, Codex's TUI refuses a turn of a model whose catalog entry lists
 //!   programs but no Daybreak one. Here such a turn goes out without the
 //!   field: one session mixes models, and an account with Blue alone would
-//!   lose the 6.2 routes.
+//!   lose the 6.2 and 6.3 routes.
 //! - Off, the router sends `standard` whatever the catalog says, and to
 //!   any GPT route: an opt-out that waited on the catalog would send
 //!   nothing while it cannot be read, which on an approved account can

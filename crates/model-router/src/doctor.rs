@@ -1232,8 +1232,8 @@ fn shipped_agent_routes_check(config: &Config) -> Check {
     if !missing.is_empty() {
         problems.push(format!(
             "the config's [[models]] block replaces the built-in routes and lacks {}, which \
-             the shipped agents need — rename it to [[model-overrides]], which keeps the \
-             built-in routes",
+             the shipped agents need — move its entries into [[model-overrides]] (one entry \
+             per routing-id, merged with any already there), which keeps the built-in routes",
             missing.join(", ")
         ));
     }
@@ -1266,10 +1266,10 @@ fn legacy_models_block_check(config: &Config) -> Option<Check> {
         warn: true,
         detail: "[[models]] is deprecated and will stop being read: it replaces the built-in \
                  routes wholesale, so routes added in later releases never reach this install. \
-                 Rename it to [[model-overrides]], which keeps the built-in routes and merges \
-                 each entry onto the one with its routing-id (entries identical to a built-in \
-                 route can go; `model-router config-template` lists them), then \
-                 `model-router service restart`"
+                 Move its entries into [[model-overrides]] (one entry per routing-id, merged \
+                 with any already there), which keeps the built-in routes and merges each entry \
+                 onto the one with its routing-id (entries identical to a built-in route can go; \
+                 `model-router config-template` lists them), then `model-router service restart`"
             .to_string(),
     })
 }
@@ -1827,7 +1827,8 @@ mod tests {
     }
 
     /// The Codex slugs every default config routes to.
-    const GPT_MODELS: [&str; 10] = [
+    const GPT_MODELS: [&str; 11] = [
+        "gpt-6.3-astra",
         "gpt-6.2-sol",
         "gpt-6.2-astra",
         "gpt-6.1-sol",
@@ -1930,6 +1931,7 @@ mod tests {
         // The check is family-agnostic on purpose: a vanished Codex slug is
         // exactly as broken as a vanished Grok one.
         let body = models_body(&[
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.2-astra",
             "gpt-6.1-sol",
@@ -1975,13 +1977,15 @@ mod tests {
         let check = shipped_agent_routes_check(&config(&source));
         assert!(!check.ok);
         assert!(
-            check.detail.contains("lacks gpt-6.2-astra,"),
+            check.detail.contains("lacks gpt-6.3-astra,"),
             "{}",
             check.detail
         );
         assert!(!check.detail.contains("gpt-5.6-terra"), "{}", check.detail);
         assert!(
-            check.detail.contains("rename it to [[model-overrides]]"),
+            check
+                .detail
+                .contains("move its entries into [[model-overrides]]"),
             "{}",
             check.detail
         );
@@ -2001,7 +2005,7 @@ mod tests {
         assert!(
             check
                 .detail
-                .contains("lacks gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna,"),
+                .contains("lacks gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, gpt-6-luna,"),
             "{}",
             check.detail
         );
@@ -2023,7 +2027,7 @@ mod tests {
         assert!(
             check
                 .detail
-                .contains("lacks gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra, which"),
+                .contains("lacks gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, which"),
             "{}",
             check.detail
         );
@@ -2046,7 +2050,7 @@ mod tests {
         assert!(
             check
                 .detail
-                .contains("lacks gpt-6.2-astra, gpt-6.2-sol, gpt-6.1-terra, which"),
+                .contains("lacks gpt-6.3-astra, gpt-6.2-sol, gpt-6.1-terra, which"),
             "{}",
             check.detail
         );
@@ -2070,7 +2074,7 @@ mod tests {
         assert!(
             check
                 .detail
-                .contains("lacks gpt-6.2-astra, gpt-6.2-sol, which"),
+                .contains("lacks gpt-6.3-astra, gpt-6.2-sol, which"),
             "{}",
             check.detail
         );
@@ -2080,8 +2084,35 @@ mod tests {
     }
 
     #[test]
+    fn a_models_list_written_before_gpt_6_3_is_named_with_the_fix() {
+        // A GPT-6.2-era list: every built-in GPT route but GPT-6.3 Astra.
+        let source = models_toml(&[
+            "gpt-6.2-sol",
+            "gpt-6.2-astra",
+            "gpt-6.1-sol",
+            "gpt-6.1-terra",
+            "gpt-6-astra",
+            "gpt-6-sol",
+            "gpt-6-luna",
+            "gpt-5.6-sol",
+            "gpt-5.6-terra",
+            "gpt-5.6-luna",
+        ]);
+        let check = shipped_agent_routes_check(&config(&source));
+        assert!(!check.ok);
+        assert!(
+            check.detail.contains("lacks gpt-6.3-astra, which"),
+            "{}",
+            check.detail
+        );
+        assert!(!check.detail.contains("gpt-6.2-astra"), "{}", check.detail);
+        assert!(!check.detail.contains("gpt-6.2-sol"), "{}", check.detail);
+        assert!(!check.detail.contains("no -fast twin"), "{}", check.detail);
+    }
+
+    #[test]
     fn a_shipped_route_pointed_at_a_model_without_a_fast_tier_names_its_twin() {
-        let source = models_toml(&["gpt-6.2-astra", "gpt-6.1-terra", "gpt-6-luna"])
+        let source = models_toml(&["gpt-6.3-astra", "gpt-6.1-terra", "gpt-6-luna"])
             + "[[models]]\nrouting-id = \"gpt-6.2-sol\"\nupstream-model = \"gpt-6.1-sol\"\n\
                display-name = \"Sol\"\n";
         let check = shipped_agent_routes_check(&config(&source));
@@ -2112,18 +2143,21 @@ mod tests {
         assert!(ultrafast_check(&subscription, &dirs).is_none(), "lacks");
         assert!(ultrafast_check(&config("[gpt]\nauth = \"api-key\"\n"), &dirs).is_none());
 
+        // A retired model's twin, still served, is not what the check is about.
+        crate::codex_catalog::record(&dirs, &dirs.auth_dir(), &["gpt-6.2-astra"]);
+        assert!(ultrafast_check(&subscription, &dirs).is_none(), "retired");
+
         crate::codex_catalog::record(&dirs, &dirs.auth_dir(), &["gpt-6.2-sol"]);
         let check = ultrafast_check(&subscription, &dirs).unwrap();
         assert!(check.ok && !check.warn, "{check:?}");
         assert_eq!(
             check.detail,
-            "gpt-6.2-sol-ultrafast (the Codex plan lists the tier); gpt-6.2-astra-ultrafast turns \
-             are refused"
+            "gpt-6.2-sol-ultrafast (the Codex plan lists the tier)"
         );
         crate::codex_catalog::record(&dirs, &dirs.auth_dir(), &["gpt-6.2-sol", "gpt-6.2-astra"]);
         assert_eq!(
             ultrafast_check(&subscription, &dirs).unwrap().detail,
-            "gpt-6.2-sol-ultrafast, gpt-6.2-astra-ultrafast (the Codex plan lists the tier)"
+            "gpt-6.2-sol-ultrafast (the Codex plan lists the tier)"
         );
     }
 
@@ -2381,7 +2415,7 @@ mod tests {
     fn a_legacy_models_block_gets_a_deprecation_warning() {
         // Even one that keeps every shipped route: it still drops future ones.
         let source = models_toml(&[
-            "gpt-6.2-astra",
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
             "gpt-6-luna",
@@ -2393,7 +2427,9 @@ mod tests {
         assert_eq!(check.name, "models-block");
         assert!(
             check.detail.starts_with("[[models]] is deprecated")
-                && check.detail.contains("Rename it to [[model-overrides]]"),
+                && check
+                    .detail
+                    .contains("Move its entries into [[model-overrides]]"),
             "{}",
             check.detail
         );
@@ -2403,7 +2439,7 @@ mod tests {
     fn a_custom_list_that_keeps_the_shipped_routes_passes() {
         let source = models_toml(&[
             "mine",
-            "gpt-6.2-astra",
+            "gpt-6.3-astra",
             "gpt-6.2-sol",
             "gpt-6.1-terra",
             "gpt-6-luna",

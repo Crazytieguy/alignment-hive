@@ -27,10 +27,10 @@ pub(crate) use catalog::{
     GEMINI_PROBE_MODEL, GEMINI_SEARCH_MODEL, MUSE_WONDER_FULL, RETIRED_FAST, RETIRED_TWIN_MODELS,
     RETIRED_ULTRAFAST, SHIPPED_GPT_ROUTES, ULTRAFAST, ULTRAFAST_MODELS, codex_default_window,
     codex_display_name, fast_twin_id, forces_text_on_compaction, gemini_thinking_levels,
-    has_fast_tier, has_gemini_free_tier, is_built_in_route, is_codex_native_model,
-    is_muse_contributor_model, is_retired_gpt_route, names_auto_model, names_gemini_model,
-    names_muse_model, names_muse_wonder_full, overflow_dialect, retired_successor,
-    shipped_picker_rows, superseded_codex_windows, twin_of,
+    has_fast_tier, has_gemini_free_tier, is_built_in_gpt_route, is_built_in_route,
+    is_codex_native_model, is_muse_contributor_model, is_superseded_gpt_route, names_auto_model,
+    names_gemini_model, names_muse_model, names_muse_wonder_full, overflow_dialect,
+    retired_successor, shipped_picker_rows, superseded_codex_windows, twin_of,
 };
 use catalog::{
     GEMINI_CONTEXT_WINDOW, GROK_CONTEXT_WINDOW, GROK_MODELS, MUSE_CONTEXT_WINDOW,
@@ -1348,8 +1348,9 @@ impl Config {
         if let Some(legacy) = self.legacy_models.take() {
             tracing::warn!(
                 "[[models]] is deprecated: it replaces the built-in routes wholesale, so routes \
-                 added in later releases are missing; rename it to [[model-overrides]], which \
-                 keeps the built-in routes and merges entries onto them by routing-id"
+                 added in later releases are missing; move its entries into [[model-overrides]] \
+                 (one entry per routing-id, merged with any already there), which keeps the \
+                 built-in routes and merges entries onto them by routing-id"
             );
             self.models = legacy;
             self.legacy_models_block = true;
@@ -2278,6 +2279,7 @@ pub(crate) fn parse_and_prepare(source: &str) -> Config {
 
 #[cfg(test)]
 mod tests {
+    use super::catalog::is_retired_gpt_route;
     use super::*;
     use crate::service_tier::ServiceTier;
 
@@ -3735,8 +3737,8 @@ mod tests {
         assert_eq!(
             twins(&config),
             [
+                "gpt-6.3-astra-fast",
                 "gpt-6.2-sol-fast",
-                "gpt-6.2-astra-fast",
                 "gpt-6.1-terra-fast",
                 "gpt-6-luna-fast"
             ]
@@ -3855,13 +3857,22 @@ mod tests {
                 assert!(!is_retired_gpt_route(&id), "{id}");
             }
         }
-        for model in ["gpt-6-sol-fast", "sol-fast", "grok-4.7-fast", "gpt-6.1-sol"] {
+        for model in [
+            "gpt-6-sol-fast",
+            "gpt-6.2-astra-fast",
+            "sol-fast",
+            "grok-4.7-fast",
+            "gpt-6.1-sol",
+        ] {
             assert_eq!(FAST.base(model), None, "{model}");
         }
         for model in [
             "gpt-6-sol",
             "gpt-6-sol-fast",
             "gpt-6-sol-fast(high)",
+            "gpt-6.2-astra",
+            "gpt-6.2-astra-fast",
+            "gpt-6.2-astra-ultrafast(high)",
             "gpt-6.1-sol",
             "gpt-6.1-sol-fast",
             "gpt-6.1-sol-ultrafast(high)",
@@ -4135,6 +4146,8 @@ mod tests {
                 *route(&config, model)
             );
         }
+        // GPT-6.3 Astra has no Ultrafast tier.
+        assert!(config.route("gpt-6.3-astra-ultrafast").is_none());
         let api_key = parse_and_prepare("[gpt]\nauth = \"api-key\"\n");
         assert_eq!(ultrafast(&api_key).len(), 4);
         // The tier reaches Codex through the managed child's config.
@@ -4178,7 +4191,9 @@ mod tests {
             }
         }
         for id in [
+            "gpt-6.3-astra-ultrafast",
             "gpt-6.1-terra-ultrafast",
+            "gpt-6.2-astra-ultrafast",
             "gpt-6.1-sol-ultrafast",
             "gpt-6-astra-ultrafast",
             "sol-ultrafast",
@@ -4187,6 +4202,7 @@ mod tests {
             assert_eq!(ULTRAFAST.base(id), None, "{id}");
         }
         assert!(is_retired_gpt_route("gpt-6-sol-ultrafast"));
+        assert!(is_retired_gpt_route("gpt-6.2-astra-ultrafast"));
         assert!(is_retired_gpt_route("gpt-6.1-sol-ultrafast"));
         assert!(is_retired_gpt_route("gpt-6-astra-ultrafast"));
     }

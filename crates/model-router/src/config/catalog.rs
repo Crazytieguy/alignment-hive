@@ -28,7 +28,8 @@ pub(crate) const CODEX_DEFAULT_CONTEXT_WINDOW: u64 = 258_400;
 /// Codex's live catalog: GPT-6.1 Sol since 2026-10-13 (Codex 0.162.1; the
 /// catalog bundled in the binary still says 272K), GPT-6.1 Terra since its
 /// release (2026-10-26, Codex 0.163.0), GPT-6.2 Sol since its release
-/// (2026-11-17, Codex 0.166.0). GPT-6.2 Astra stays at 272K, like GPT-6 Astra.
+/// (2026-11-17, Codex 0.166.0). The Astra models stay at 272K: GPT-6.3 Astra
+/// too, at its release (2026-12-11, Codex 0.177.3).
 const CODEX_DEFAULT_WINDOW_CHANGES: [(&str, u64, &[u64]); 3] = [
     ("gpt-6.2-sol", 475_000, &[]),
     ("gpt-6.1-sol", 475_000, &[CODEX_DEFAULT_CONTEXT_WINDOW]),
@@ -56,7 +57,8 @@ fn codex_window_change(upstream_model: &str) -> Option<(&'static str, u64, &'sta
 
 /// The Codex-native upstream model IDs behind the built-in routes, with
 /// their display names.
-const CODEX_NATIVE_MODELS: [(&str, &str); 10] = [
+const CODEX_NATIVE_MODELS: [(&str, &str); 11] = [
+    ("gpt-6.3-astra", "GPT-6.3 Astra"),
     ("gpt-6.2-sol", "GPT-6.2 Sol"),
     ("gpt-6.2-astra", "GPT-6.2 Astra"),
     ("gpt-6.1-sol", "GPT-6.1 Sol"),
@@ -75,7 +77,7 @@ const CODEX_NATIVE_MODELS: [(&str, &str); 10] = [
 /// ([`fast_twins`]; keep in step with `plugins/model-router/agents/`). The
 /// other built-in GPT routes are retired: still served, off the picker.
 pub(crate) const SHIPPED_GPT_ROUTES: [&str; 4] = [
-    "gpt-6.2-astra",
+    "gpt-6.3-astra",
     "gpt-6.2-sol",
     "gpt-6.1-terra",
     "gpt-6-luna",
@@ -93,8 +95,9 @@ pub(crate) fn shipped_picker_rows() -> impl Iterator<Item = (&'static str, &'sta
 }
 
 /// A built-in GPT route that is no longer shipped (see [`SHIPPED_GPT_ROUTES`]).
-/// A retired route's `-fast` and `-ultrafast` twins are retired too: off the
-/// picker, and served only for [`RETIRED_TWIN_MODELS`].
+/// A retired route's `-fast` and `-ultrafast` twins are retired too: served
+/// only for [`RETIRED_TWIN_MODELS`], and off the picker where a shipped twin
+/// replaces them ([`is_superseded_gpt_route`]).
 #[must_use]
 pub(crate) fn is_retired_gpt_route(model: &str) -> bool {
     let base = twin_route_base(model).unwrap_or(split_effort_suffix(model).0);
@@ -102,10 +105,12 @@ pub(crate) fn is_retired_gpt_route(model: &str) -> bool {
 }
 
 /// The shipped route that takes a retired route's place in the `/model`
-/// picker. Only a route row has one: a retired twin's row just goes, and
-/// the Fast offer adds the successor's twin after it.
-const RETIRED_SUCCESSORS: [(&str, &str); 6] = [
-    ("gpt-6-astra", "gpt-6.2-astra"),
+/// picker. Only a route row has one: a retired twin's row just goes, when
+/// it goes ([`is_superseded_gpt_route`]), and the Fast or Ultrafast offer
+/// adds the successor's twin after it.
+const RETIRED_SUCCESSORS: [(&str, &str); 7] = [
+    ("gpt-6.2-astra", "gpt-6.3-astra"),
+    ("gpt-6-astra", "gpt-6.3-astra"),
     ("gpt-6.1-sol", "gpt-6.2-sol"),
     ("gpt-6-sol", "gpt-6.2-sol"),
     ("gpt-5.6-sol", "gpt-6.2-sol"),
@@ -135,13 +140,27 @@ pub(crate) fn retired_successor(model: &str) -> Option<&'static str> {
         .map(|(_, next)| next)
 }
 
-/// The shipped models `OpenAI`'s Ultrafast tier covers (Codex's speed page,
-/// 2026-11-17): GPT-6.2 Sol on Pro $200 and up, GPT-6.2 Astra on Pro $500.
+/// A retired route (an effort suffix allowed) that the `/model` update
+/// drops, and whose agent `settings ultrafast --apply` removes: all but a
+/// served retired Ultrafast twin ([`RETIRED_ULTRAFAST`]) whose successor
+/// has none. GPT-6.2 Astra's and GPT-6 Astra's `-ultrafast` twins stay
+/// where a person has them, since GPT-6.3 Astra has no Ultrafast tier.
+#[must_use]
+pub(crate) fn is_superseded_gpt_route(model: &str) -> bool {
+    is_retired_gpt_route(model)
+        && RETIRED_ULTRAFAST.base(model).is_none_or(|base| {
+            retired_successor(base).is_some_and(|next| ULTRAFAST_MODELS.contains(&next))
+        })
+}
+
+/// The shipped models `OpenAI`'s Ultrafast tier covers: GPT-6.2 Sol, on Pro
+/// $200 and up (Codex's speed page, 2026-11-17). GPT-6.3 Astra has no
+/// Ultrafast tier (a Pro $200 account's catalog, 2026-12-12). GPT-6.2 Astra,
 /// GPT-6.1 Sol and GPT-6 Astra, which had it before, are retired
-/// ([`RETIRED_ULTRAFAST`]). Every one is a shipped route; their twins are served in managed
-/// mode only, outside the routes every install sets up
+/// ([`RETIRED_ULTRAFAST`]). Every one is a shipped route; their twins are
+/// served in managed mode only, outside the routes every install sets up
 /// ([`super::Config::opt_in_models`]).
-pub(crate) const ULTRAFAST_MODELS: [&str; 2] = ["gpt-6.2-sol", "gpt-6.2-astra"];
+pub(crate) const ULTRAFAST_MODELS: [&str; 1] = ["gpt-6.2-sol"];
 
 /// A kind of twin route: a copy of a `gpt` route to one of `models`, under
 /// the route's ID plus `suffix`, that asks for `tier`
@@ -155,8 +174,9 @@ pub(crate) struct Twin {
 /// The `-fast` twins, of every shipped model ([`SHIPPED_GPT_ROUTES`]). Each
 /// listed Codex's `priority` service tier (Codex's `/fast`) in the child's
 /// `/v1/models?client_version=` catalog (2026-10-29, 2026-11-17 for the 6.2
-/// models); the backend accepts the tier on models that list none, so only
-/// the canary checks that catalog.
+/// models; GPT-6.3 Astra in the account's catalog, 2026-12-12); the backend
+/// accepts the tier on models that list none, so only the canary checks that
+/// catalog.
 pub(crate) const FAST: Twin = Twin {
     suffix: "-fast",
     models: &SHIPPED_GPT_ROUTES,
@@ -167,8 +187,9 @@ pub(crate) const FAST: Twin = Twin {
 /// stay served, as opt-in routes ([`super::Config::opt_in_models`]: out of
 /// the window checks and the offers), so a default `model`, a user agent, a
 /// Workflow script or hive's `recallModel` that names one keeps working.
-/// The `/model` update still drops their rows.
-pub(crate) const RETIRED_TWIN_MODELS: [&str; 2] = ["gpt-6.1-sol", "gpt-6-astra"];
+/// The `/model` update drops their rows where a shipped twin replaces them
+/// ([`is_superseded_gpt_route`]).
+pub(crate) const RETIRED_TWIN_MODELS: [&str; 3] = ["gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra"];
 
 /// The `-fast` twins of [`RETIRED_TWIN_MODELS`].
 pub(crate) const RETIRED_FAST: Twin = Twin {
@@ -319,6 +340,13 @@ pub(crate) fn forces_text_on_compaction(route: &ModelRoute) -> bool {
     }
 }
 
+/// Whether `model` names a built-in GPT route or a `-fast` or `-ultrafast`
+/// twin of one, served or not (an effort suffix allowed).
+#[must_use]
+pub(crate) fn is_built_in_gpt_route(model: &str) -> bool {
+    is_codex_native_model(twin_route_base(model).unwrap_or(model))
+}
+
 /// Whether `model` is one of the router's built-in routes in any family,
 /// enabled or not, or a `-fast` or `-ultrafast` twin of one. Config-free on purpose:
 /// `settings bypass` runs when the router is down or its config is broken,
@@ -326,7 +354,7 @@ pub(crate) fn forces_text_on_compaction(route: &ModelRoute) -> bool {
 /// serve.
 #[must_use]
 pub(crate) fn is_built_in_route(model: &str) -> bool {
-    is_codex_native_model(twin_route_base(model).unwrap_or(model))
+    is_built_in_gpt_route(model)
         || [
             GROK_MODELS.as_slice(),
             MUSE_MODELS.as_slice(),
@@ -581,6 +609,30 @@ mod tests {
         }
         for model in RETIRED_TWIN_MODELS {
             assert!(is_retired_gpt_route(model), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_retired_twin_is_superseded_only_where_its_successor_has_the_twin() {
+        for model in [
+            "gpt-6.2-astra",
+            "gpt-6.2-astra(high)",
+            "gpt-6.2-astra-fast",
+            "gpt-6.1-sol-ultrafast",
+            "gpt-5.6-luna-fast",
+            // Never served: nothing to keep.
+            "gpt-5.6-terra-ultrafast",
+        ] {
+            assert!(is_superseded_gpt_route(model), "{model}");
+        }
+        for model in [
+            "gpt-6.2-astra-ultrafast",
+            "gpt-6-astra-ultrafast(high)",
+            "gpt-6.3-astra",
+            "gpt-6.2-sol-ultrafast",
+            "grok-4.7",
+        ] {
+            assert!(!is_superseded_gpt_route(model), "{model}");
         }
     }
 }

@@ -67,7 +67,7 @@ pub(crate) async fn catalog_server(
                         .unwrap_or_default()
                         .to_owned()
                 };
-                assert_eq!(uri.query(), Some("client_version=0.166.0"));
+                assert_eq!(uri.query(), Some("client_version=0.177.3"));
                 assert_eq!(header("originator"), "codex_cli_rs");
                 let authorization = header("authorization");
                 // A login's request names its account; an API key's has none.

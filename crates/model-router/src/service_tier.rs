@@ -26,19 +26,19 @@
 //! - Every response reports `service_tier: "default"`, priority or not, so
 //!   whether the tier applied is never observable; latency is the only sign.
 //!
-//! `OpenAI` bills the tier at 2x the included subscription usage on the
-//! GPT-6.2 models and 2.5x on the earlier ones (2x purchased credits), and
-//! at about twice the per-token rate on an API key.
+//! `OpenAI` bills the tier at 2x the included subscription usage on
+//! GPT-6.3 Astra and the GPT-6.2 models and 2.5x on the earlier ones (2x
+//! purchased credits), and at about twice the per-token rate on an API key.
 //!
 //! An `-ultrafast` twin (managed mode) asks for `OpenAI`'s
-//! Ultrafast tier, served here for GPT-6.2 Sol and GPT-6.2 Astra, which
-//! only some plans may use (Codex's speed page, 2026-11-17: Pro $200 for
-//! Sol, Pro $500 for both, eligible Enterprise and Edu, at 6x the included
-//! usage, and 3x credits until 2027-02-28, then 6x; every API key, at API
-//! prices). "Up to 4.5x faster" than Standard is `OpenAI`'s claim for
-//! both; it is unmeasured here. GPT-6.1 Sol and GPT-6 Astra keep the tier
-//! at `OpenAI` (up to 8x faster for 8x the usage); their twins are
-//! retired, still served but no longer offered. The body cannot carry it: `CLIProxyAPI`'s Claude
+//! Ultrafast tier, served here for GPT-6.2 Sol, which only some plans may
+//! use (Codex's speed page, 2026-11-17: Pro $200 and Pro $500, eligible
+//! Enterprise and Edu, at 6x the included usage, and 3x credits until
+//! 2027-02-28, then 6x; every API key, at API prices). "Up to 4.5x faster"
+//! than Standard is `OpenAI`'s claim; it is unmeasured here. GPT-6.3 Astra
+//! has no Ultrafast tier. GPT-6.2 Astra (Pro $500), GPT-6.1 Sol and GPT-6
+//! Astra keep the tier at `OpenAI`; their twins are retired, still served
+//! but no longer offered. The body cannot carry it: `CLIProxyAPI`'s Claude
 //! translator kept only `priority` (`normalizeCodexServiceTier`, 8.0.44
 //! through 8.1.13; 8.1.15's `NormalizeCodexServiceTier` keeps `ultrafast`
 //! too, but the router strips the body's tier either way). So the router sends the twin's turns with

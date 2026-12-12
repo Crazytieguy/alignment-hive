@@ -21,7 +21,7 @@ use crate::client_window::{
 };
 use crate::config::{
     Config, ModelRoute, SHIPPED_GPT_ROUTES, codex_display_name, fast_twin_id, is_built_in_route,
-    is_retired_gpt_route, retired_successor, shipped_picker_rows, twin_of,
+    is_superseded_gpt_route, retired_successor, shipped_picker_rows, twin_of,
 };
 use crate::context_check::{self, is_superseded_default, recommended_entry};
 
@@ -203,16 +203,17 @@ fn plan_models(
             .filter(|id| !models.contains(id))
             .map(str::to_owned)
             .collect();
-        if adds.is_empty() && !models.iter().any(|model| is_retired_gpt_route(model)) {
+        if adds.is_empty() && !models.iter().any(|model| is_superseded_gpt_route(model)) {
             return Plan::Current;
         }
         // A retired route's row gives its place to its successor when that
-        // is added; its twins' rows go (the Fast offer adds the successor's).
+        // is added; its twins' rows go (the Fast offer adds the successor's),
+        // unless the successor has no such twin.
         let mut pending: Vec<String> = adds.clone();
         let mut rows = Vec::new();
         for row in options {
             match picker_model(row) {
-                Some(model) if is_retired_gpt_route(model) => {
+                Some(model) if is_superseded_gpt_route(model) => {
                     if let Some(next) = retired_successor(model)
                         && let Some(at) = pending.iter().position(|id| id == next)
                     {
@@ -246,7 +247,7 @@ fn plan_models(
         let mut rows = shipped_rows(&SHIPPED_GPT_ROUTES.map(str::to_owned));
         // A single-slot route of another family (Grok, open weights) keeps
         // its place as a row.
-        if !SHIPPED_GPT_ROUTES.contains(&option) && !is_retired_gpt_route(option) {
+        if !SHIPPED_GPT_ROUTES.contains(&option) && !is_superseded_gpt_route(option) {
             let label = doc.str_at(&["env", OPTION_NAME]).unwrap_or(option);
             rows.push(picker_row(option, label));
         }
@@ -258,7 +259,7 @@ fn plan_models(
         // Project-scoped wiring keeps a single-slot pair in its own file;
         // replacing a retired one means choosing a route.
         return match winning_setting(&settings, &["env", OPTION]) {
-            Some((_, Value::String(option))) if is_retired_gpt_route(option) => blocked(
+            Some((_, Value::String(option))) if is_superseded_gpt_route(option) => blocked(
                 Vec::new(),
                 format!(
                     "{OPTION} names the retired {option} and the router is wired in {}; \
@@ -1328,7 +1329,7 @@ mod tests {
             fast_models(&dirs, Ok(&config), CURRENT, false),
             json!({
                 "needed": true, "canApply": true, "adds": twins,
-                "labels": ["GPT-6.2 Astra Fast", "GPT-6.2 Sol Fast", "GPT-6.1 Terra Fast", "GPT-6 Luna Fast"]
+                "labels": ["GPT-6.3 Astra Fast", "GPT-6.2 Sol Fast", "GPT-6.1 Terra Fast", "GPT-6 Luna Fast"]
             })
         );
         assert_eq!(dirs.user_text(), before.to_string());
@@ -1336,7 +1337,7 @@ mod tests {
             fast_models(&dirs, Ok(&config), CURRENT, true),
             json!({
                 "applied": true, "added": twins,
-                "windows": {"gpt-6.2-astra-fast": 258_400, "gpt-6.2-sol-fast": 475_000,
+                "windows": {"gpt-6.3-astra-fast": 258_400, "gpt-6.2-sol-fast": 475_000,
                             "gpt-6.1-terra-fast": 475_000, "gpt-6-luna-fast": 258_400}
             })
         );
@@ -1392,10 +1393,10 @@ mod tests {
         let config = crate::config::parse_and_prepare("");
         let before = json!({
             "modelPicker": {"options": [
-                {"model": " gpt-6.2-astra-fast ", "label": "mine"},
-                {"model": "gpt-6.2-astra"}, 3, {"model": " gpt-6.2-sol "},
-                {"model": "gpt-6.2-sol"}, {"model": "gpt-6.1-sol"}, {"model": "gpt-6-sol"},
-                {"model": "custom"}
+                {"model": " gpt-6.3-astra-fast ", "label": "mine"},
+                {"model": "gpt-6.3-astra"}, 3, {"model": " gpt-6.2-sol "},
+                {"model": "gpt-6.2-sol"}, {"model": "gpt-6.2-astra"}, {"model": "gpt-6.1-sol"},
+                {"model": "gpt-6-sol"}, {"model": "custom"}
             ]},
             "modelSettings": {"gpt-6.2-sol-fast": {"autoCompactWindow": 600_000, "effortLevel": "high"}}
         });
@@ -1465,9 +1466,9 @@ mod tests {
         let missing = crate::config::parse_and_prepare(
             r#"
             [[models]]
-            routing-id = "gpt-6.2-astra"
-            upstream-model = "gpt-6.2-astra"
-            display-name = "GPT-6.2 Astra"
+            routing-id = "gpt-6.3-astra"
+            upstream-model = "gpt-6.3-astra"
+            display-name = "GPT-6.3 Astra"
         "#,
         );
         for (config, version, extra, reason) in [
@@ -1520,18 +1521,23 @@ mod tests {
             .into_iter()
             .map(|id| json!({"model": id}))
             .collect();
-        let shipped_twins = [
+        // The Astra Ultrafast twins stay: no shipped twin replaces them.
+        let kept_twins = [
             json!({"model": "gpt-6.2-sol-fast"}),
             json!({"model": "gpt-6.2-astra-ultrafast(high)"}),
+            json!({"model": "gpt-6.2-sol-ultrafast(high)"}),
+            json!({"model": "gpt-6-astra-ultrafast(high)"}),
         ];
         rows.extend([
             json!({"model": "gpt-6-sol-fast(high)"}),
-            shipped_twins[0].clone(),
+            kept_twins[0].clone(),
+            json!({"model": "gpt-6.2-astra-fast"}),
             json!({"model": "gpt-6.1-sol-fast"}),
             json!({"model": "gpt-6-astra-fast"}),
+            kept_twins[1].clone(),
             json!({"model": "gpt-6.1-sol-ultrafast"}),
-            shipped_twins[1].clone(),
-            json!({"model": "gpt-6-astra-ultrafast(high)"}),
+            kept_twins[2].clone(),
+            kept_twins[3].clone(),
         ]);
         dirs.user(&json!({"modelPicker": {"options": rows}}).to_string());
         assert_eq!(
@@ -1539,7 +1545,7 @@ mod tests {
             json!({"applied": true, "added": [], "windows": {}})
         );
         rows.truncate(SHIPPED_GPT_ROUTES.len());
-        rows.extend(shipped_twins);
+        rows.extend(kept_twins);
         let written: Value = serde_json::from_str(&dirs.user_text()).unwrap();
         assert_eq!(written["modelPicker"]["options"], json!(rows));
 
@@ -1568,6 +1574,7 @@ mod tests {
 
     #[test]
     fn a_retired_row_gives_its_place_to_its_successor_and_its_twins_go() {
+        // Except GPT-6 Astra's Ultrafast twin: GPT-6.3 Astra has none.
         let dirs = Dirs::new();
         dirs.user(&format!(
             r#"{{"zeta":1,"env":{{"{BASE_URL}":"{URL}"}},"modelPicker":{{"options":[
@@ -1585,14 +1592,14 @@ mod tests {
         assert_eq!(
             dirs.models(CURRENT, false),
             json!({"needed": true, "canApply": true,
-                   "adds": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"],
-                   "labels": ["GPT-6.2 Astra", "GPT-6.2 Sol", "GPT-6 Luna"],
+                   "adds": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
+                   "labels": ["GPT-6.3 Astra", "GPT-6.2 Sol", "GPT-6 Luna"],
                    "replaces": ["GPT-6 Astra", "GPT-6.1 Sol", "GPT-6 Sol", "GPT-5.6 Luna"]})
         );
         assert_eq!(
             dirs.models(CURRENT, true),
-            json!({"applied": true, "added": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-luna"],
-                   "windows": {"gpt-6.2-astra": 258_400, "gpt-6.2-sol": 475_000,
+            json!({"applied": true, "added": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna"],
+                   "windows": {"gpt-6.3-astra": 258_400, "gpt-6.2-sol": 475_000,
                                "gpt-6-luna": 258_400}})
         );
         let expected = format!(
@@ -1604,8 +1611,8 @@ mod tests {
   "modelPicker": {{
     "options": [
       {{
-        "model": "gpt-6.2-astra",
-        "label": "GPT-6.2 Astra"
+        "model": "gpt-6.3-astra",
+        "label": "GPT-6.3 Astra"
       }},
       {{
         "model": "gpt-6.1-terra",
@@ -1621,6 +1628,10 @@ mod tests {
         "description": "mine"
       }},
       {{
+        "model": "gpt-6-astra-ultrafast",
+        "label": "GPT-6 Astra Ultrafast"
+      }},
+      {{
         "model": "gpt-6-luna",
         "label": "GPT-6 Luna"
       }}
@@ -1628,7 +1639,7 @@ mod tests {
   }},
   "alpha": true,
   "modelSettings": {{
-    "gpt-6.2-astra": {{
+    "gpt-6.3-astra": {{
       "autoCompactWindow": 258400
     }},
     "gpt-6.2-sol": {{
@@ -1646,12 +1657,93 @@ mod tests {
     }
 
     #[test]
+    fn a_gpt_6_2_era_picker_gets_gpt_6_3_astra_in_gpt_6_2_astra_s_place() {
+        let dirs = Dirs::new();
+        let row = |model: &str, label: &str| json!({"model": model, "label": label});
+        dirs.user(
+            &json!({"env": {BASE_URL: URL}, "modelPicker": {"options": [
+                row("gpt-6.2-astra", "GPT-6.2 Astra"),
+                row("gpt-6.2-astra-fast", "GPT-6.2 Astra Fast"),
+                row("gpt-6.2-astra-ultrafast", "GPT-6.2 Astra Ultrafast"),
+                row("gpt-6.2-sol", "GPT-6.2 Sol"),
+                row("gpt-6.2-sol-fast", "GPT-6.2 Sol Fast"),
+                row("gpt-6.2-sol-ultrafast", "GPT-6.2 Sol Ultrafast"),
+                row("gpt-6.1-terra", "GPT-6.1 Terra"),
+                row("gpt-6.1-terra-fast", "GPT-6.1 Terra Fast"),
+                row("gpt-6-luna", "GPT-6 Luna"),
+                row("gpt-6-luna-fast", "GPT-6 Luna Fast"),
+            ]}})
+            .to_string(),
+        );
+        assert_eq!(
+            dirs.models(CURRENT, false),
+            json!({"needed": true, "canApply": true,
+                   "adds": ["gpt-6.3-astra"], "labels": ["GPT-6.3 Astra"],
+                   "replaces": ["GPT-6.2 Astra"]})
+        );
+        assert_eq!(
+            dirs.models(CURRENT, true),
+            json!({"applied": true, "added": ["gpt-6.3-astra"],
+                   "windows": {"gpt-6.3-astra": 258_400}})
+        );
+        // GPT-6.2 Astra's Fast row goes, since GPT-6.3 Astra has a Fast
+        // twin; its Ultrafast row stays, since GPT-6.3 Astra has none.
+        let written: Value = serde_json::from_str(&dirs.user_text()).unwrap();
+        let mut rows = vec![
+            row("gpt-6.3-astra", "GPT-6.3 Astra"),
+            row("gpt-6.2-astra-ultrafast", "GPT-6.2 Astra Ultrafast"),
+            row("gpt-6.2-sol", "GPT-6.2 Sol"),
+            row("gpt-6.2-sol-fast", "GPT-6.2 Sol Fast"),
+            row("gpt-6.2-sol-ultrafast", "GPT-6.2 Sol Ultrafast"),
+            row("gpt-6.1-terra", "GPT-6.1 Terra"),
+            row("gpt-6.1-terra-fast", "GPT-6.1 Terra Fast"),
+            row("gpt-6-luna", "GPT-6 Luna"),
+            row("gpt-6-luna-fast", "GPT-6 Luna Fast"),
+        ];
+        assert_eq!(written["modelPicker"]["options"], json!(rows));
+        assert_eq!(dirs.models(CURRENT, false)["needed"], false);
+
+        // The Fast offer then adds the successor's twin after it.
+        let config = crate::config::parse_and_prepare("");
+        assert_eq!(
+            fast_models(&dirs, Ok(&config), CURRENT, true),
+            json!({"applied": true, "added": ["gpt-6.3-astra-fast"],
+                   "windows": {"gpt-6.3-astra-fast": 258_400}})
+        );
+        rows.insert(1, row("gpt-6.3-astra-fast", "GPT-6.3 Astra Fast"));
+        let written: Value = serde_json::from_str(&dirs.user_text()).unwrap();
+        assert_eq!(written["modelPicker"]["options"], json!(rows));
+    }
+
+    #[test]
+    fn a_kept_retired_twin_row_alone_needs_no_update() {
+        // A Pro $500 picker on the shipped routes that still has GPT-6.2
+        // Astra's Ultrafast row: nothing replaces it, so it is current.
+        let dirs = Dirs::new();
+        let mut options: Vec<Value> = shipped_picker_rows()
+            .map(|(model, label)| json!({"model": model, "label": label}))
+            .collect();
+        options
+            .push(json!({"model": "gpt-6.2-astra-ultrafast", "label": "GPT-6.2 Astra Ultrafast"}));
+        dirs.user(
+            &json!({"env": {BASE_URL: URL}, "modelPicker": {"options": options},
+                    "modelSettings": {
+                        "gpt-6.3-astra": {"autoCompactWindow": 258_400},
+                        "gpt-6.2-sol": {"autoCompactWindow": 475_000},
+                        "gpt-6.1-terra": {"autoCompactWindow": 475_000},
+                        "gpt-6-luna": {"autoCompactWindow": 258_400}}})
+            .to_string(),
+        );
+        assert_eq!(dirs.models(CURRENT, false)["needed"], false);
+    }
+
+    #[test]
     fn an_existing_window_entry_is_never_overwritten() {
         let dirs = Dirs::new();
         dirs.user(&format!(
             r#"{{"env":{{"{BASE_URL}":"{URL}"}},
                 "modelSettings":{{"gpt-6-luna":{{"autoCompactWindow":500000}},"gpt-6.2-sol":{{"x":1}}}},
-                "modelPicker":{{"options":[{{"model":"gpt-6.2-astra","label":"A"}}]}}}}"#
+                "modelPicker":{{"options":[{{"model":"gpt-6.3-astra","label":"A"}}]}}}}"#
         ));
         assert_eq!(
             dirs.models(CURRENT, true)["windows"],
@@ -1670,7 +1762,7 @@ mod tests {
     fn the_single_slot_pair_gives_way_to_the_picker() {
         let dirs = Dirs::new();
         dirs.user(&format!(
-            r#"{{"env":{{"{BASE_URL}":"{URL}","{OPTION}":"gpt-6.2-astra","{OPTION_NAME}":"GPT-6.2 Astra","KEEP":"1"}}}}"#
+            r#"{{"env":{{"{BASE_URL}":"{URL}","{OPTION}":"gpt-6.3-astra","{OPTION_NAME}":"GPT-6.3 Astra","KEEP":"1"}}}}"#
         ));
         assert_eq!(
             dirs.models(CURRENT, true),
@@ -1689,7 +1781,7 @@ mod tests {
         assert_eq!(
             rows,
             [
-                "gpt-6.2-astra",
+                "gpt-6.3-astra",
                 "gpt-6.2-sol",
                 "gpt-6.1-terra",
                 "gpt-6-luna"
@@ -1720,7 +1812,7 @@ mod tests {
         assert_eq!(
             dirs.models(CURRENT, false)["adds"],
             json!([
-                "gpt-6.2-astra",
+                "gpt-6.3-astra",
                 "gpt-6.2-sol",
                 "gpt-6.1-terra",
                 "gpt-6-luna"
@@ -1775,9 +1867,9 @@ mod tests {
         let config = crate::config::parse_and_prepare(
             r#"
             [[models]]
-            routing-id = "gpt-6.2-astra"
-            upstream-model = "gpt-6.2-astra"
-            display-name = "GPT-6.2 Astra"
+            routing-id = "gpt-6.3-astra"
+            upstream-model = "gpt-6.3-astra"
+            display-name = "GPT-6.3 Astra"
             "#,
         );
         let report = models(
@@ -1803,7 +1895,7 @@ mod tests {
         dirs.user("{}");
         dirs.project(
             "settings.local.json",
-            &format!(r#"{{"env":{{"{BASE_URL}":"{URL}","{OPTION}":"gpt-6.2-astra"}}}}"#),
+            &format!(r#"{{"env":{{"{BASE_URL}":"{URL}","{OPTION}":"gpt-6.3-astra"}}}}"#),
         );
         assert_eq!(dirs.models(CURRENT, false)["needed"], false);
     }
@@ -1889,7 +1981,7 @@ mod tests {
         let dirs = Dirs::new();
         let user = format!(r#"{{"env":{{"{BASE_URL}":"{URL}"}}}}"#);
         dirs.user(&user);
-        dirs.project("settings.json", r#"{"model":"gpt-6.2-astra"}"#);
+        dirs.project("settings.json", r#"{"model":"gpt-6.3-astra"}"#);
         let report = dirs.bypass();
         assert_eq!(report["status"], "shared-file");
         assert!(
@@ -2048,8 +2140,8 @@ mod tests {
             assert_eq!(
                 first.join().unwrap(),
                 json!({"applied": true,
-                       "added": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
-                       "windows": {"gpt-6.2-astra": 258_400, "gpt-6.2-sol": 475_000,
+                       "added": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"],
+                       "windows": {"gpt-6.3-astra": 258_400, "gpt-6.2-sol": 475_000,
                                    "gpt-6.1-terra": 475_000, "gpt-6-luna": 258_400}})
             );
             // The lock held the bypass until the first had committed.
@@ -2130,7 +2222,8 @@ mod tests {
     }
 
     /// Every built-in GPT route, then their `-fast` twins, in route order.
-    const GPT_ROUTES: [&str; 14] = [
+    const GPT_ROUTES: [&str; 15] = [
+        "gpt-6.3-astra",
         "gpt-6.2-sol",
         "gpt-6.2-astra",
         "gpt-6.1-sol",
@@ -2141,8 +2234,8 @@ mod tests {
         "gpt-5.6-sol",
         "gpt-5.6-terra",
         "gpt-5.6-luna",
+        "gpt-6.3-astra-fast",
         "gpt-6.2-sol-fast",
-        "gpt-6.2-astra-fast",
         "gpt-6.1-terra-fast",
         "gpt-6-luna-fast",
     ];
@@ -2236,7 +2329,7 @@ mod tests {
         dirs.user(&format!(
             r#"{{"env":{{"{BASE_URL}":"{URL}","{ENV_VAR}":"258400","OTHER":"1"}},
                 "modelSettings":{{"claude-opus-5-5":{{"effortLevel":"medium"}},
-                                  "gpt-6.2-astra":{{"effortLevel":"high"}}}},"theme":"dark"}}"#
+                                  "gpt-6.3-astra":{{"effortLevel":"high"}}}},"theme":"dark"}}"#
         ));
         assert_eq!(
             windows_of(&dirs, "", CURRENT, false),
@@ -2264,7 +2357,7 @@ mod tests {
         assert_eq!(settings["env"][ENV_VAR], "1000000");
         assert_eq!(settings["env"]["OTHER"], "1");
         assert_eq!(
-            settings["modelSettings"]["gpt-6.2-astra"],
+            settings["modelSettings"]["gpt-6.3-astra"],
             json!({"effortLevel": "high", "autoCompactWindow": 258_400})
         );
         assert_eq!(
@@ -2315,7 +2408,7 @@ mod tests {
     #[test]
     fn the_fast_twins_need_windows_in_every_auth_mode() {
         let dirs = Dirs::new();
-        let entries = GPT_ROUTES[..10]
+        let entries = GPT_ROUTES[..11]
             .iter()
             .map(|id| format!(r#""{id}":{{"autoCompactWindow":{}}}"#, codex_default(id)))
             .collect::<Vec<_>>()
@@ -2324,11 +2417,11 @@ mod tests {
             r#"{{"env":{{"{BASE_URL}":"{URL}","{ENV_VAR}":"1000000"}},"modelSettings":{{{entries}}}}}"#
         ));
         let report = windows_of(&dirs, "", CURRENT, false);
-        assert_eq!(report["routes"], json!(GPT_ROUTES[10..]), "{report}");
+        assert_eq!(report["routes"], json!(GPT_ROUTES[11..]), "{report}");
         let applied = windows_of(&dirs, "", CURRENT, true);
         assert_eq!(
             applied["windows"],
-            json!({"gpt-6.2-sol-fast": 475_000, "gpt-6.2-astra-fast": 258_400,
+            json!({"gpt-6.3-astra-fast": 258_400, "gpt-6.2-sol-fast": 475_000,
                    "gpt-6.1-terra-fast": 475_000, "gpt-6-luna-fast": 258_400}),
             "{applied}"
         );
@@ -2339,7 +2432,7 @@ mod tests {
         let api_key = "[gpt]\nauth = \"api-key\"\n";
         assert_eq!(
             windows_of(&dirs, api_key, CURRENT, false)["routes"],
-            json!(GPT_ROUTES[10..])
+            json!(GPT_ROUTES[11..])
         );
     }
 
@@ -2520,14 +2613,14 @@ mod tests {
         let user = format!(r#"{{"env":{{"{BASE_URL}":"{URL}","{ENV_VAR}":"258400"}}}}"#);
         for local in [
             r#"{"autoCompactWindow":200000}"#,
-            r#"{"modelSettings":{"gpt-6.2-astra":{"autoCompactWindow":200000}}}"#,
+            r#"{"modelSettings":{"gpt-6.3-astra":{"autoCompactWindow":200000}}}"#,
         ] {
             let dirs = Dirs::new();
             dirs.user(&user);
             dirs.project("settings.local.json", local);
             let applied = windows_of(&dirs, "", CURRENT, true);
             assert_eq!(applied["applied"], true, "{applied}");
-            assert_eq!(applied["windows"]["gpt-6.2-astra"], 258_400, "{applied}");
+            assert_eq!(applied["windows"]["gpt-6.3-astra"], 258_400, "{applied}");
             assert_eq!(dirs.project_text("settings.local.json"), local);
 
             // Another project, read from the user file alone.
@@ -2602,7 +2695,7 @@ display-name = "Kimi K3"
         // A window the person raised, which the old declaration capped.
         let dirs = Dirs::new();
         dirs.user(&format!(
-            r#"{{{wired},"modelSettings":{{"gpt-6.2-astra":{{"autoCompactWindow":400000}}}}}}"#
+            r#"{{{wired},"modelSettings":{{"gpt-6.3-astra":{{"autoCompactWindow":400000}}}}}}"#
         ));
         assert!(
             blocked_reason(&dirs, "").contains("doctor's context-windows check would still warn")

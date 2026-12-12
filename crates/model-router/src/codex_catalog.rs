@@ -54,10 +54,9 @@ pub(crate) mod testing;
 const CATALOG_URL: &str = "https://chatgpt.com/backend-api/codex/models";
 
 /// The Codex version the catalog request presents: the backend shapes
-/// entries by it. Current Codex when Ultrafast reached GPT-6.1 Sol in
-/// Codex; 0.166.0 through 0.167.0-alpha.3 and 1.0.0 got the same tiers back
-/// on a $200 Pro account (2026-11-01).
-const CODEX_CLIENT_VERSION: &str = "0.166.0";
+/// entries by it, and leaves out a model newer than the version (GPT-6.3
+/// Astra needs 0.177.0). Current Codex at GPT-6.3 Astra's release.
+const CODEX_CLIENT_VERSION: &str = "0.177.3";
 
 /// How long after `serve` starts the first read waits, so the child has
 /// refreshed any login that expired while the router was down.

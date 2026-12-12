@@ -97,7 +97,7 @@ if [ -n "$HEALTH" ]; then
   json_list() {
     printf '%s' "$OUT" | sed -n 's/.*"'"$1"'":\[\([^]]*\)\].*/\1/p'
   }
-  # "GPT-6.1 Terra" or "GPT-6.2 Astra, GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna".
+  # "GPT-6.1 Terra" or "GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra and GPT-6 Luna".
   format_labels() {
     json_list "${1:-labels}" | sed 's/","/, /g; s/"//g; s/\(.*\), /\1 and /'
   }
@@ -142,10 +142,10 @@ if [ -n "$HEALTH" ]; then
     if [ "${FAST_MODELS_DISMISSED:-}" != "$FAST_VERSION" ]; then
       ADDS="${ADDS:+$ADDS,}$FAST_ADDS"
       LABELS=$(format_labels)
-      # Codex bills the fast tier at 2x on the GPT-6.2 models, 2.5x on the others.
+      # Codex bills the fast tier at 2x on GPT-6.3 Astra and GPT-6.2 Sol, 2.5x on the others.
       NEW=""; OLD=""
       for ID in $(printf '%s' "$FAST_ADDS" | tr ',' ' '); do
-        case "$ID" in gpt-6.2-*) NEW=1 ;; *) OLD=1 ;; esac
+        case "$ID" in gpt-6.3-*|gpt-6.2-*) NEW=1 ;; *) OLD=1 ;; esac
       done
       USAGE="2.5x"
       [ -n "$NEW" ] && USAGE="2x"

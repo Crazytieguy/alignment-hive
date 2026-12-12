@@ -12,7 +12,7 @@
 //!    most people never use them);
 //! 3. a user-level agent for each in `~/.claude/agents` (the plugin ships
 //!    none: most people's plans lack the tier), in place of the ones it
-//!    wrote for a retired model's twin, which `/model` no longer lists.
+//!    wrote for its retired predecessor's twin.
 //!
 //! The plan is made, and refused, before anything is written.
 
@@ -26,7 +26,7 @@ use super::{
     CHANGED, USER_SETTINGS_DISPLAY, Version, labels, picker_label, picker_model, picker_row,
     read_picker, set_recommended_windows, too_old, user_settings_file,
 };
-use crate::config::{Config, ULTRAFAST, fast_twin_id, is_retired_gpt_route};
+use crate::config::{Config, ULTRAFAST, fast_twin_id, is_superseded_gpt_route};
 use crate::state::Dirs;
 use crate::ultrafast::offered;
 
@@ -167,21 +167,22 @@ fn plan(inputs: &Inputs<'_>, config: &Config, models: &[&str]) -> Result<Option<
     )
 }
 
-/// The agent files this command wrote for twins of models since retired
-/// (GPT-6.1 Sol's and GPT-6 Astra's): still served, but off `/model`, and
-/// given way to the current twins' agents. A file without [`AGENT_MARK`] is
-/// the person's own and stays.
+/// The agent files this command wrote for retired twins that a shipped
+/// twin replaces ([`is_superseded_gpt_route`]; GPT-6.1 Sol's gives way to
+/// GPT-6.2 Sol's): still served, but off `/model`. A file without
+/// [`AGENT_MARK`] is the person's own and stays.
 fn retired_agents(home: &Path) -> Vec<PathBuf> {
     let Ok(entries) = std::fs::read_dir(agents_dir(home)) else {
         return Vec::new();
     };
+    let replaced = |twin: &str| ULTRAFAST.strip(twin).is_some() && is_superseded_gpt_route(twin);
     let mut files: Vec<PathBuf> = entries
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|file| {
             file.file_name()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_suffix(".md"))
-                .is_some_and(|twin| ULTRAFAST.strip(twin).is_some() && is_retired_gpt_route(twin))
+                .is_some_and(replaced)
         })
         .filter(|file| std::fs::read_to_string(file).is_ok_and(|text| text.contains(AGENT_MARK)))
         .collect();
@@ -430,7 +431,7 @@ mod tests {
     const PICKER: &str = r#"{"modelPicker": {"options": [
         {"model": "gpt-6.2-sol", "label": "GPT-6.2 Sol"},
         {"model": "gpt-6.2-sol-fast", "label": "GPT-6.2 Sol Fast"},
-        {"model": "gpt-6.2-astra", "label": "GPT-6.2 Astra"},
+        {"model": "gpt-6.3-astra", "label": "GPT-6.3 Astra"},
         {"model": "opus"}
     ]}}"#;
 
@@ -457,6 +458,13 @@ mod tests {
         assert_eq!(
             setup.run(CURRENT, true)["reason"],
             "the Codex plan lacks Ultrafast"
+        );
+        // A retired model's tier offers nothing either.
+        setup.plan_lists(&["gpt-6.2-astra"]);
+        let report = setup.run(CURRENT, false);
+        assert_eq!(
+            (&report["needed"], &report["plan"]),
+            (&json!(false), &json!("lacks"))
         );
         setup.plan_lists(&["gpt-6.2-sol"]);
         std::fs::write(
@@ -505,7 +513,7 @@ mod tests {
                 "gpt-6.2-sol",
                 "gpt-6.2-sol-fast",
                 "gpt-6.2-sol-ultrafast",
-                "gpt-6.2-astra",
+                "gpt-6.3-astra",
                 "opus"
             ]
         );
@@ -542,10 +550,8 @@ mod tests {
         )
         .unwrap();
         let report = setup.run(CURRENT, false);
-        assert_eq!(
-            report["adds"],
-            json!(["gpt-6.2-sol-ultrafast", "gpt-6.2-astra-ultrafast"])
-        );
+        // GPT-6.2 Astra's twin is retired: served, but not offered.
+        assert_eq!(report["adds"], json!(["gpt-6.2-sol-ultrafast"]));
         assert_eq!(report["plan"], "api-key");
         let applied = setup.run(CURRENT, true);
         assert_eq!(applied["added"], json!([]));
@@ -553,12 +559,27 @@ mod tests {
             applied["windows"],
             json!({"gpt-6.2-sol-ultrafast": 475_000})
         );
+        assert_eq!(applied["removed"], json!([]), "the person's own agent");
         assert_eq!(
             setup.user_json()["modelSettings"]["gpt-6.2-astra-ultrafast"]["autoCompactWindow"],
             300_000,
-            "an existing window is kept"
+            "a retired twin's window is left alone"
         );
         assert_eq!(setup.agent("gpt-6.2-astra-ultrafast").unwrap(), "mine");
+        assert!(setup.agent("gpt-6.2-sol-ultrafast").is_some());
+        assert_eq!(setup.run(CURRENT, false)["needed"], false);
+
+        // An offered twin's existing window is kept; only its agent is added.
+        let setup = Setup::new("[gpt]\nauth = \"api-key\"\n");
+        setup
+            .user(r#"{"modelSettings": {"gpt-6.2-sol-ultrafast": {"autoCompactWindow": 300000}}}"#);
+        let applied = setup.run(CURRENT, true);
+        assert_eq!(applied["windows"], json!({}), "{applied}");
+        assert_eq!(
+            setup.user_json()["modelSettings"]["gpt-6.2-sol-ultrafast"]["autoCompactWindow"],
+            300_000,
+            "an existing window is kept"
+        );
         assert!(setup.agent("gpt-6.2-sol-ultrafast").is_some());
         assert_eq!(setup.run(CURRENT, false)["needed"], false);
     }
@@ -592,10 +613,10 @@ mod tests {
             setup.user_json(),
             json!({"modelSettings": {
                 "gpt-6.2-sol-ultrafast": {"autoCompactWindow": 475_000},
-                "gpt-6.2-astra-ultrafast": {"autoCompactWindow": 258_400},
             }})
         );
-        assert!(setup.agent("gpt-6.2-astra-ultrafast").is_some());
+        assert!(setup.agent("gpt-6.2-sol-ultrafast").is_some());
+        assert!(setup.agent("gpt-6.2-astra-ultrafast").is_none());
     }
 
     /// An agent file in the user's agents, as an earlier `settings
@@ -622,20 +643,24 @@ mod tests {
             "gpt-6-astra-ultrafast",
             &agent_file("gpt-6-astra-ultrafast", "GPT-6 Astra"),
         );
+        let astra_6_2 = write_agent(
+            &setup,
+            "gpt-6.2-astra-ultrafast",
+            &agent_file("gpt-6.2-astra-ultrafast", "GPT-6.2 Astra"),
+        );
         let applied = setup.run(CURRENT, true);
         assert_eq!(
             applied["added"],
-            json!(["gpt-6.2-sol-ultrafast", "gpt-6.2-astra-ultrafast"]),
+            json!(["gpt-6.2-sol-ultrafast"]),
             "{applied}"
         );
-        assert_eq!(applied["agents"].as_array().unwrap().len(), 2, "{applied}");
-        assert_eq!(
-            applied["removed"],
-            json!([astra.display().to_string(), sol.display().to_string()])
-        );
-        assert!(!sol.exists() && !astra.exists());
+        assert_eq!(applied["agents"].as_array().unwrap().len(), 1, "{applied}");
+        // GPT-6.1 Sol's twin gives way to GPT-6.2 Sol's. The Astra twins
+        // have no successor twin (GPT-6.3 Astra has no Ultrafast tier), so
+        // their agents stay: their routes are still served.
+        assert_eq!(applied["removed"], json!([sol.display().to_string()]));
+        assert!(!sol.exists() && astra.exists() && astra_6_2.exists());
         assert!(setup.agent("gpt-6.2-sol-ultrafast").is_some());
-        assert!(setup.agent("gpt-6.2-astra-ultrafast").is_some());
         assert_eq!(setup.run(CURRENT, false)["needed"], false);
     }
 

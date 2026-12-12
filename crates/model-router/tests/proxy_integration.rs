@@ -2388,6 +2388,62 @@ async fn an_unpinned_route_is_refused_with_the_reason() {
     assert!(body.contains("at least 2000000 tokens"), "{body}");
 }
 
+/// A built-in GPT model that a deprecated `[[models]]` block leaves out is
+/// refused here with the fix, not forwarded to Anthropic (prompt and all) or
+/// the child; a Claude model still goes to Anthropic.
+#[tokio::test]
+async fn a_gpt_model_a_legacy_models_block_leaves_out_is_refused_locally() {
+    fn cpa(parts: &axum::http::request::Parts, _body: &Bytes) -> Response {
+        panic!("the child must not be called, got {}", parts.uri.path());
+    }
+    fn anthropic(_parts: &axum::http::request::Parts, _body: &Bytes) -> Response {
+        sse_response(
+            vec![Bytes::from_static(b"event: message_stop\ndata: {}\n\n")],
+            false,
+        )
+    }
+    let (cpa_address, cpa_observed) = spawn_fake(cpa).await;
+    let (anthropic_address, anthropic_observed) = spawn_fake(anthropic).await;
+    // A 6.2-era list: Sol for the reviewers before, no GPT-6.3 Astra.
+    let mut config: Config = toml::from_str(
+        r#"
+            [[models]]
+            routing-id = "gpt-6.2-sol"
+            upstream-model = "gpt-6.2-sol"
+            display-name = "GPT-6.2 Sol"
+        "#,
+    )
+    .unwrap();
+    config.upstreams = external_upstreams(format!("http://{cpa_address}"));
+    config.anthropic_upstream_base = format!("http://{anthropic_address}");
+    let app = model_router::proxy::app(config).await.unwrap();
+    let send = |model: &str| {
+        Request::builder()
+            .method("POST")
+            .uri("/v1/messages")
+            .header("content-type", "application/json")
+            .body(Body::from(format!(
+                r#"{{"model":"{model}","max_tokens":5,"messages":[{{"role":"user","content":"secret plan"}}]}}"#
+            )))
+            .unwrap()
+    };
+    for model in ["gpt-6.3-astra", "gpt-6.3-astra-fast"] {
+        let response = app.clone().oneshot(send(model)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("not_found_error"), "{body}");
+        assert!(body.contains(&format!("{model} is not served")), "{body}");
+        assert!(body.contains("[[model-overrides]]"), "{body}");
+    }
+    assert!(anthropic_observed.lock().await.is_empty());
+    assert!(cpa_observed.lock().await.is_empty());
+
+    let claude = app.oneshot(send("claude-opus-5-5")).await.unwrap();
+    assert_eq!(claude.status(), StatusCode::OK);
+    assert_eq!(anthropic_observed.lock().await.len(), 1);
+}
+
 /// The `field` pattern Claude Code 2.1.265+ ships on the Artifact tool; the
 /// Codex validator rejects the whole request over its `\p{…}` escapes.
 const ARTIFACT_FIELD_PATTERN: &str = r#"^(?!__.*__$)[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}"\\./[\]]{1,200}$"#;
@@ -2633,10 +2689,10 @@ async fn compaction_is_answered_without_tools_only_on_codex_native_gpt_and_grok(
     let mut config = muse_config(cpa_address, Some(auth.path()));
     config.models.extend([
         ModelRoute {
-            routing_id: "gpt-6.2-astra".to_string(),
+            routing_id: "gpt-6.3-astra".to_string(),
             upstream: "cliproxy".to_string(),
-            upstream_model: "gpt-6.2-astra".to_string(),
-            display_name: "GPT-6.2 Astra".to_string(),
+            upstream_model: "gpt-6.3-astra".to_string(),
+            display_name: "GPT-6.3 Astra".to_string(),
             ..Default::default()
         },
         ModelRoute {
@@ -2650,8 +2706,8 @@ async fn compaction_is_answered_without_tools_only_on_codex_native_gpt_and_grok(
     ]);
     let app = model_router::proxy::app(config).await.unwrap();
     let cases = [
-        ("gpt-6.2-astra", true),
-        ("gpt-6.2-astra-fast", true),
+        ("gpt-6.3-astra", true),
+        ("gpt-6.3-astra-fast", true),
         ("grok-4.5", true),
         // A hand-written `gpt` route to a model outside the Codex list.
         ("claude-gpt-test", false),

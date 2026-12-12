@@ -194,12 +194,12 @@ describe('model-router settings buttons', () => {
       applied: true,
       file: '/home/me/.claude/settings.json',
       declared: 1000000,
-      windows: { 'gpt-6.2-astra': 258400, 'gpt-6-luna': 258400, 'grok-4.7': 500000 },
+      windows: { 'gpt-6.3-astra': 258400, 'gpt-6-luna': 258400, 'grok-4.7': 500000 },
     })
     const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
     await ui.press({ key: 'model-router:windows:windows' })
     expect(settingsCalls).toEqual([['settings', 'windows', '--apply', '--project-dir', '/proj']])
-    expect(toasts[0]).toBe('Restart Claude Code to compact gpt-6.2-astra, gpt-6-luna at 258K; grok-4.7 at 500K.')
+    expect(toasts[0]).toBe('Restart Claude Code to compact gpt-6.3-astra, gpt-6-luna at 258K; grok-4.7 at 500K.')
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
   })
@@ -289,17 +289,17 @@ describe('model-router settings buttons', () => {
     [
       'every shipped model added',
       addAction,
-      { applied: true, added: ['gpt-6.2-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'], windows: { 'gpt-6.2-astra': 258400, 'gpt-6.2-sol': 475000, 'gpt-6.1-terra': 475000, 'gpt-6-luna': 258400 } },
+      { applied: true, added: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-luna'], windows: { 'gpt-6.3-astra': 258400, 'gpt-6.2-sol': 475000, 'gpt-6.1-terra': 475000, 'gpt-6-luna': 258400 } },
     ],
     [
       'every shipped Fast twin added',
       addFastAction,
-      { applied: true, added: ['gpt-6.2-astra-fast', 'gpt-6.2-sol-fast', 'gpt-6.1-terra-fast', 'gpt-6-luna-fast'], windows: { 'gpt-6.2-astra-fast': 258400, 'gpt-6.2-sol-fast': 475000, 'gpt-6.1-terra-fast': 475000, 'gpt-6-luna-fast': 258400 } },
+      { applied: true, added: ['gpt-6.3-astra-fast', 'gpt-6.2-sol-fast', 'gpt-6.1-terra-fast', 'gpt-6-luna-fast'], windows: { 'gpt-6.3-astra-fast': 258400, 'gpt-6.2-sol-fast': 475000, 'gpt-6.1-terra-fast': 475000, 'gpt-6-luna-fast': 258400 } },
     ],
     [
       'every window set',
       { id: 'windows', label: 'Migrate', kind: 'plugin' },
-      { applied: true, file: '/proj/.claude/settings.local.json', windows: { 'gpt-6.2-astra': 258400, 'gpt-6-luna': 258400, 'gpt-6.2-sol': 475000, 'grok-4.7': 500000 } },
+      { applied: true, file: '/proj/.claude/settings.local.json', windows: { 'gpt-6.3-astra': 258400, 'gpt-6-luna': 258400, 'gpt-6.2-sol': 475000, 'grok-4.7': 500000 } },
     ],
     [
       'every window set, Muse included',
@@ -308,7 +308,7 @@ describe('model-router settings buttons', () => {
         applied: true,
         file: '/proj/.claude/settings.local.json',
         windows: {
-          'gpt-6.2-astra': 258400,
+          'gpt-6.3-astra': 258400,
           'gpt-6-luna': 258400,
           'gpt-6.2-sol': 475000,
           'grok-4.7': 500000,
@@ -322,7 +322,7 @@ describe('model-router settings buttons', () => {
       { id: 'windows', label: 'Migrate', kind: 'plugin' },
       {
         applied: true,
-        windows: { 'gpt-6.2-astra': 258400, 'gpt-6-luna': 258400, 'gpt-6.2-sol': 475000, 'muse-wonder-1.0': 1000000, 'muse-wonder-full-1.0': 1000000 },
+        windows: { 'gpt-6.3-astra': 258400, 'gpt-6-luna': 258400, 'gpt-6.2-sol': 475000, 'muse-wonder-1.0': 1000000, 'muse-wonder-full-1.0': 1000000 },
       },
     ],
     [
