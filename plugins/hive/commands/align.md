@@ -172,7 +172,7 @@ Then read this project's memories, if any. Never edit or delete a memory file. M
 - A rule that must hold whatever the prompt mentions, or a procedure with steps: offer to make it a skill, whose description loads in every session and whose body loads when needed, as memory's index and files do. Ask with multiSelect, one option per memory, giving the skill's name and description. Write the ones picked to `~/.claude/skills/<name>/SKILL.md`, its description naming this project if it only applies here; use `.claude/skills/<name>/SKILL.md` only if they want it shared with the repo. Give the paths of what you wrote and recommend reviewing them: Claude trusts a skill more than a memory, and a migrated one could be inaccurate or go stale.
 - Anything else: suggest a note, one per memory so recall brings each up separately, standing alone in the person's own voice, and saying when it dates from if it could have changed since.
 
-List the notes in your closing message, before the restart line, each as its own code line:
+List the notes in your closing message, each as its own code line:
 
 > To keep these for recall, type each one you want, editing it however you like. A note that stops coming up eventually ages out. Your other memories stay in `<memory folder>` but won't load.
 >
@@ -182,9 +182,9 @@ List the notes in your closing message, before the restart line, each as its own
 
 Recommend modern, well-maintained tooling for the project (dependency management, build, lint, typecheck, format, anything else that would improve the workflow). Ask before installing anything.
 
-### Reload + Setup
+### Setup
 
-After installs, tell the user to restart Claude (`/exit` then `claude`): plugins with a setup skill make it available then and nudge about it from their SessionStart hook, and any marketplace with auto-update enabled refreshes at session start.
+Plugins installed with `claude plugin install` load into this session on their own in Claude Code 2.1.339 and later (`claude --version`): their skills, agents, MCP servers and hooks work without a restart (a `SessionStart` hook first runs in the next session). In your closing message, offer to run the setup skill of each plugin installed this run that has one (e.g. `/model-router:setup`, `/remote-kernels:setup`); on Yes, invoke it. On an older Claude Code, tell the user instead to restart Claude (`/exit` then `claude`), where those plugins load and nudge about their setup skills.
 
 ## Completion
 

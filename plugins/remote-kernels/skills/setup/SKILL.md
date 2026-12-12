@@ -45,7 +45,11 @@ install):
    away from collaborators, so ask first. If the user would rather keep it,
    leave that file alone and run `claude plugin disable <key> --scope local`.
 
-Then tell the user to restart Claude Code and re-run this skill.
+Then invoke this skill again: the open session loads the new entry and drops
+the old one on its own (Claude Code 2.1.339 and later), so the re-run comes
+from the new entry and its MCP server starts without a restart. On an older
+Claude Code (`claude --version`), tell the user to restart Claude Code and
+re-run this skill instead.
 
 ## Existing config with a RunPod network volume
 
