@@ -2005,7 +2005,7 @@ dependencies = [
 
 [[package]]
 name = "model-router"
-version = "0.1.40"
+version = "0.1.41"
 dependencies = [
  "anyhow",
  "async-stream",
