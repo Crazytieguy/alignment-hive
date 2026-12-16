@@ -16,3 +16,19 @@ export function countRedactionsByRule(entries: ReadonlyArray<unknown>): Map<stri
   }
   return new Map([...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)));
 }
+
+/** A piece of text as `splitRedactions` cuts it: plain text, or one redaction marker and its rule. */
+export type RedactionPart = { text: string; rule?: undefined } | { text: string; rule: string };
+
+/** `text` cut into plain runs and redaction markers, in order; joined back, the parts' text is `text`. */
+export function splitRedactions(text: string): Array<RedactionPart> {
+  const parts: Array<RedactionPart> = [];
+  let at = 0;
+  for (const match of text.matchAll(MARKER)) {
+    if (match.index > at) parts.push({ text: text.slice(at, match.index) });
+    parts.push({ text: match[0], rule: match[1] });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at) });
+  return parts;
+}

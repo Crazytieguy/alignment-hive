@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { countRedactionsByRule } from './redaction-summary';
+import { countRedactionsByRule, splitRedactions } from './redaction-summary';
 
 /** The marker sanitizeString writes for `rule`, spelled in parts (see redaction-summary.ts). */
 const mark = (rule: string) => `[${'REDACTED'}:${rule}]`;
@@ -39,5 +39,25 @@ describe('countRedactionsByRule', () => {
       ['aws-access-token', 1],
       ['slack-bot-token', 1],
     ]);
+  });
+});
+
+describe('splitRedactions', () => {
+  test('cuts text into plain runs and markers, in order, losing nothing', () => {
+    const text = `a ${mark('bearer')}${mark('github-pat')} b [${'REDACTED'}] c`;
+    const parts = splitRedactions(text);
+    expect(parts).toEqual([
+      { text: 'a ' },
+      { text: mark('bearer'), rule: 'bearer' },
+      { text: mark('github-pat'), rule: 'github-pat' },
+      { text: ` b [${'REDACTED'}] c` },
+    ]);
+    expect(parts.map((p) => p.text).join('')).toBe(text);
+  });
+
+  test('text with no markers is one part; empty text is none', () => {
+    expect(splitRedactions('plain')).toEqual([{ text: 'plain' }]);
+    expect(splitRedactions('')).toEqual([]);
+    expect(splitRedactions(mark('value'))).toEqual([{ text: mark('value'), rule: 'value' }]);
   });
 });
