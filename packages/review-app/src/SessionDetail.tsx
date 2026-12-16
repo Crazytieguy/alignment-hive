@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "./trpc";
+import { RedactionSummary } from "./RedactionSummary";
 import { Alert, SessionViewer, Button, formatSessionId } from "@alignment-hive/ui";
 import {
   isRequestType,
@@ -250,6 +251,7 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
   const rawEntries = viewingAgentId ? agentQuery.data?.entries : data?.entries;
   const parsed = useMemo(() => (rawEntries ? parseUpload(rawEntries) : undefined), [rawEntries]);
   const entries = parsed?.entries;
+  const redactions = viewingAgentId ? agentQuery.data?.redactions : data?.redactions;
 
   if (isLoading) {
     return (
@@ -328,6 +330,7 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
       <Alert variant="warning">
         This shows the sanitized version that would be uploaded. Verify that no secrets or sensitive data remain.
       </Alert>
+      {redactions && <RedactionSummary redactions={redactions} />}
 
       <div className={`grid gap-4 ${hasSidebar ? "lg:grid-cols-[1fr_300px]" : ""}`}>
         <div>

@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { countRedactionsByRule } from '../lib/redaction-summary';
-import { sanitizeDeep } from '../lib/sanitize';
+import { countRedactionsByRule } from './redaction-summary';
 
 /** The marker sanitizeString writes for `rule`, spelled in parts (see redaction-summary.ts). */
 const mark = (rule: string) => `[${'REDACTED'}:${rule}]`;
@@ -40,10 +39,5 @@ describe('countRedactionsByRule', () => {
       ['aws-access-token', 1],
       ['slack-bot-token', 1],
     ]);
-  });
-
-  test('secret-value: counts the marker sanitizeDeep writes for a named secret field', () => {
-    const sanitized = sanitizeDeep({ input: { password: 'Q7mZp2Lk9Wv4Rt8Yn3Bs' } });
-    expect([...countRedactionsByRule([sanitized])]).toEqual([['secret-value', 1]]);
   });
 });

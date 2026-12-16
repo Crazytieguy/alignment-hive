@@ -2,6 +2,7 @@
 // (excludeSessionChecked, uploadOneSession), and the page shows the sanitized content an upload sends.
 
 import { stat } from 'node:fs/promises';
+import { countRedactionsByRule } from '@alignment-hive/session-data';
 import { initTRPC } from '@trpc/server';
 import { z } from 'zod';
 import { getOrCreateCheckoutId, loadTranscriptsDirs, statePaths } from './config';
@@ -30,6 +31,9 @@ const t = initTRPC.create();
 const sessionInput = z.object({ sessionId: z.string() });
 
 const MAX_CACHED_READS = 4;
+
+/** Redaction counts by rule, most first, as a plain object: the tRPC link sends JSON, which drops a Map. */
+const redactionsByRule = (entries: ReadonlyArray<unknown>) => Object.fromEntries(countRedactionsByRule(entries));
 
 /**
  * Whether a /trpc request comes from the page this server opened. Only the Host header separates
@@ -182,6 +186,7 @@ export function createReviewRouter(stateDir: string, cwd: string) {
             parentSessionId: session.parentSessionId,
           }),
           entries: sessionRead.sanitizedEntries,
+          redactions: redactionsByRule(sessionRead.sanitizedEntries),
           ...statusOf(session, state, inputs),
           agents: agents.map((agent) => ({
             sessionId: agent.sessionId,
@@ -212,7 +217,11 @@ export function createReviewRouter(stateDir: string, cwd: string) {
             );
           if (!agent) throw new Error(errors.sessionNotFound(`${input.sessionId}/agent-${input.agentId}`));
           const { sanitizedEntries } = await readSanitized(agent, state.excludedSet);
-          return { entries: sanitizedEntries, messageCount: sanitizedEntries.length };
+          return {
+            entries: sanitizedEntries,
+            messageCount: sanitizedEntries.length,
+            redactions: redactionsByRule(sanitizedEntries),
+          };
         }),
 
       /** The full sanitized run blob, exactly what upload sends. */
