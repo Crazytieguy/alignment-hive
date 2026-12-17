@@ -1,10 +1,13 @@
 // How many redactions the preview on screen shows, by rule, most first: its transcript entries and
 // request records, counted with countRedactionsByRule (session-data). A rule's
-// chip filters the preview to the entries and request records that hold it.
+// chip filters the preview to the entries and request records that hold it. Redactions the upload
+// carries in fields the preview doesn't show are counted apart.
 import { ruleLabel } from "./redaction-labels";
 
 interface RedactionSummaryProps {
   redactions: Record<string, number>;
+  /** Redactions by rule in the upload beyond those the preview shows, most first. */
+  notShown: Record<string, number>;
   /** The rule the preview is filtered to, if any. */
   selected?: string;
   onSelect: (rule: string | undefined) => void;
@@ -14,14 +17,31 @@ interface RedactionSummaryProps {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 
-export function RedactionSummary({ redactions, selected, onSelect, matches }: RedactionSummaryProps) {
+/** "N more not shown", with the rules on hover; nothing when there are none. */
+function NotShown({ notShown }: { notShown: Record<string, number> }) {
+  const rules = Object.entries(notShown);
+  const total = rules.reduce((n, [, count]) => n + count, 0);
+  if (total === 0) return null;
+  const byRule = rules.map(([rule, n]) => `${ruleLabel(rule).label}: ${n.toLocaleString()}`).join("\n");
+  return (
+    <span
+      title={`Redacted in fields of the upload the preview doesn't show, such as copies of tool results.\n${byRule}`}
+      className="text-xs text-muted-foreground underline decoration-dotted"
+    >
+      {total.toLocaleString()} more not shown
+    </span>
+  );
+}
+
+export function RedactionSummary({ redactions, notShown, selected, onSelect, matches }: RedactionSummaryProps) {
   const rules = Object.entries(redactions);
   const total = rules.reduce((n, [, count]) => n + count, 0);
 
   if (total === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No redactions found. Check carefully for secrets the rules can't see, such as passwords that aren't random.
+        No redactions {Object.keys(notShown).length > 0 ? "shown" : "found"}. Check carefully for secrets the rules can't see, such as passwords that aren't random.{" "}
+        <NotShown notShown={notShown} />
       </p>
     );
   }
@@ -51,6 +71,7 @@ export function RedactionSummary({ redactions, selected, onSelect, matches }: Re
           );
         })}
         <span className="text-xs text-muted-foreground">Includes the request context.</span>
+        <NotShown notShown={notShown} />
       </div>
       {selected && matches && (
         <p className="text-xs text-muted-foreground">

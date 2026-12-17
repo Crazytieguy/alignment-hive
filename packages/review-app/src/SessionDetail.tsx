@@ -312,6 +312,17 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
     () => redactionsIn && sumByRule([...redactionsIn.entries.values(), ...redactionsIn.requests]),
     [redactionsIn],
   );
+  // The server counts the whole upload, which also carries copies the transcript view leaves out
+  // (the same response, so the same content): what it counts beyond the preview, by rule.
+  const uploadRedactions = viewingAgentId ? agentQuery.data?.redactions : data?.redactions;
+  const notShown = useMemo(() => {
+    if (!uploadRedactions || !redactions) return {};
+    const extra = Object.entries(uploadRedactions).flatMap(([r, n]): Array<[string, number]> => {
+      const more = n - (redactions[r] ?? 0);
+      return more > 0 ? [[r, more]] : [];
+    });
+    return Object.fromEntries(extra.sort(([a, x], [b, y]) => y - x || a.localeCompare(b)));
+  }, [uploadRedactions, redactions]);
   // The rule filter belongs to the transcript it was picked on: opening another one clears it.
   const [ruleFilter, setRuleFilter] = useState<{ displayId: string; rule: string }>();
   const rule = ruleFilter?.displayId === displayId ? ruleFilter.rule : undefined;
@@ -418,6 +429,7 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
       {redactions && (
         <RedactionSummary
           redactions={redactions}
+          notShown={notShown}
           selected={rule}
           onSelect={(r) => setRuleFilter(r ? { displayId, rule: r } : undefined)}
           matches={matches}
