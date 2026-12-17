@@ -52,13 +52,38 @@ function messageRole(r: Record<string, unknown>): string {
 }
 
 /** One request record, rendered as JSON only once opened: some run to tens of kilobytes. */
-function RequestRecord({ record, rule }: { record: Record<string, unknown>; rule?: string }) {
-  // With a rule filter on, only records holding it are listed, so each starts open to show its highlights.
-  const [open, setOpen] = useState(rule !== undefined);
+/**
+ * "N redacted" for a row or request record with redaction counts `counts`: with a rule filter on,
+ * that rule's markers, the total on hover; otherwise the total. Nothing when the count is 0.
+ */
+function RedactionBadge({ counts, rule }: { counts?: Map<string, number>; rule?: string }) {
+  const total = counts ? [...counts.values()].reduce((a, b) => a + b, 0) : 0;
+  const n = rule ? (counts?.get(rule) ?? 0) : total;
+  if (n === 0) return null;
   return (
-    <details open={rule !== undefined} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <span title={rule ? `${total} redacted here in all` : undefined} className="font-mono text-xs text-muted-foreground">
+      {n} redacted
+    </span>
+  );
+}
+
+function RequestRecord({
+  record,
+  counts,
+  rule,
+}: {
+  record: Record<string, unknown>;
+  counts: Map<string, number>;
+  rule?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
         {String(record.type)} {typeof record.timestamp === "string" ? record.timestamp : messageRole(record)}
+        <span className="float-right pr-1">
+          <RedactionBadge counts={counts} rule={rule} />
+        </span>
       </summary>
       {open && (
         <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-[10px] leading-snug">
@@ -69,10 +94,20 @@ function RequestRecord({ record, rule }: { record: Record<string, unknown>; rule
   );
 }
 
-function RequestRecords({ records, rule }: { records: Array<Record<string, unknown>>; rule?: string }) {
+/** The request records shown, each with its own redaction counts (`counts[i]` is `records[i]`'s). */
+function RequestRecords({
+  records,
+  counts,
+  rule,
+}: {
+  records: Array<Record<string, unknown>>;
+  counts: Array<Map<string, number>>;
+  rule?: string;
+}) {
   const kb = useMemo(() => Math.round(records.reduce((n, r) => n + JSON.stringify(r).length, 0) / 1024), [records]);
   if (records.length === 0) return null;
   return (
+    // Open with a rule filter on, so its records' badges show; the records themselves stay closed.
     <details open={rule !== undefined} className="mt-4 min-w-0 rounded-lg border border-border bg-card p-4">
       <summary className="cursor-pointer text-sm font-medium text-foreground">
         Request context to upload ({records.length} records, {kb.toLocaleString()} KB)
@@ -83,7 +118,7 @@ function RequestRecords({ records, rule }: { records: Array<Record<string, unkno
       </p>
       <div className="mt-2 space-y-1">
         {records.map((r, i) => (
-          <RequestRecord key={i} record={r} rule={rule} />
+          <RequestRecord key={i} record={r} counts={counts[i]} rule={rule} />
         ))}
       </div>
     </details>
@@ -280,16 +315,16 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
   // The rule filter belongs to the transcript it was picked on: opening another one clears it.
   const [ruleFilter, setRuleFilter] = useState<{ displayId: string; rule: string }>();
   const rule = ruleFilter?.displayId === displayId ? ruleFilter.rule : undefined;
-  const { entries, requests } = useMemo(
-    () =>
-      rule && parsed && redactionsIn
-        ? {
-            entries: parsed.entries.filter((e) => redactionsIn.entries.get(e.n)?.has(rule)),
-            requests: parsed.requests.filter((_, i) => redactionsIn.requests[i].has(rule)),
-          }
-        : { entries: parsed?.entries, requests: parsed?.requests },
-    [rule, parsed, redactionsIn],
-  );
+  const { entries, requests, requestCounts } = useMemo(() => {
+    if (!parsed || !redactionsIn) return {};
+    if (!rule) return { entries: parsed.entries, requests: parsed.requests, requestCounts: redactionsIn.requests };
+    const kept = parsed.requests.flatMap((_, i) => (redactionsIn.requests[i].has(rule) ? [i] : []));
+    return {
+      entries: parsed.entries.filter((e) => redactionsIn.entries.get(e.n)?.has(rule)),
+      requests: kept.map((i) => parsed.requests[i]),
+      requestCounts: kept.map((i) => redactionsIn.requests[i]),
+    };
+  }, [rule, parsed, redactionsIn]);
   // With a rule filter on: how many of its markers are in the entries and request records shown.
   const matches = useMemo(() => {
     if (!rule || !redactionsIn || !entries || !requests) return undefined;
@@ -302,21 +337,7 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
     };
   }, [rule, redactionsIn, entries, requests]);
   const renderText = useCallback((text: string) => highlightRedactions(text, rule), [rule]);
-  // With a rule filter on, a badge counts that rule's markers; the row's total is on hover.
-  const rowBadge = (entry: Entry) => {
-    const counts = redactionsIn?.entries.get(entry.n);
-    const total = counts ? [...counts.values()].reduce((a, b) => a + b, 0) : 0;
-    const n = rule ? (counts?.get(rule) ?? 0) : total;
-    if (n === 0) return null;
-    return (
-      <span
-        title={rule ? `${total} redacted in this entry in all` : undefined}
-        className="font-mono text-xs text-muted-foreground"
-      >
-        {n} redacted
-      </span>
-    );
-  };
+  const rowBadge = (entry: Entry) => <RedactionBadge counts={redactionsIn?.entries.get(entry.n)} rule={rule} />;
 
   if (isLoading) {
     return (
@@ -415,7 +436,7 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
                 rowBadge={rowBadge}
                 renderText={renderText}
               />
-              <RequestRecords key={`requests-${displayId}-${rule ?? ""}`} records={requests!} rule={rule} />
+              <RequestRecords key={`requests-${displayId}-${rule ?? ""}`} records={requests!} counts={requestCounts!} rule={rule} />
             </>
           ) : agentQuery.error ? (
             <div className="flex h-96 items-center justify-center text-destructive">
