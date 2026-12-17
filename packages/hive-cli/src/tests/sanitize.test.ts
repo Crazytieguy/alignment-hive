@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { countRedactionsByRule } from '@alignment-hive/session-data';
 import { KnownValues, plainValue, processKnownRule, resetKnownValues, secretValues } from '../lib/known-values';
 import { credentialName, detectSecrets, envSecretValues, knownValueRule, resetEnvSecretValues, resetKnownValueWarning, sanitizeDeep, sanitizeDeepWith, sanitizeRecord, sanitizeString } from '../lib/sanitize';
 
@@ -678,4 +679,9 @@ test('sanitizeDeep keeps its positional strict flag, as the auto-mode corpus bui
   const key = 'Q7mZp2Lk9Wv4Rt8Yn3BsXc6Jd1Hf5Gq0';
   expect(Object.keys(sanitizeDeep({ [key]: 1 }, true))).not.toContain(key);
   expect(Object.keys(sanitizeDeep({ [key]: 1 }))).toContain(key);
+});
+
+test('countRedactionsByRule counts the secret-value marker sanitizeDeep writes for a named secret field', () => {
+  const sanitized = sanitizeDeep({ input: { password: 'Q7mZp2Lk9Wv4Rt8Yn3Bs' } });
+  expect([...countRedactionsByRule([sanitized])]).toEqual([['secret-value', 1]]);
 });

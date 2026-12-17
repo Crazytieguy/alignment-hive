@@ -9,10 +9,14 @@ interface SessionViewerProps {
   entries?: Entry[];
   /** Optional render function for agent links (router-agnostic) */
   renderAgentLink?: (agentId: string) => ReactNode;
+  /** Optional marker shown at the right of each row's header, e.g. the review page's redaction count. */
+  rowBadge?: (entry: Entry) => ReactNode;
+  /** Optional rendering of the text an opened row shows (not row headers), e.g. the review page's redaction highlights. */
+  renderText?: (text: string) => ReactNode;
 }
 
 /** Session viewer that takes parsed entries directly */
-export function SessionViewer({ entries, renderAgentLink }: SessionViewerProps) {
+export function SessionViewer({ entries, renderAgentLink, rowBadge, renderText }: SessionViewerProps) {
   const [expandedBlocks, setExpandedBlocks] = useState<Set<number>>(new Set());
 
   const toggleExpand = useCallback((index: number) => {
@@ -41,6 +45,8 @@ export function SessionViewer({ entries, renderAgentLink }: SessionViewerProps) 
         expandedBlocks={expandedBlocks}
         onToggleExpand={toggleExpand}
         renderAgentLink={renderAgentLink}
+        rowBadge={rowBadge}
+        renderText={renderText}
       />
     </div>
   );
@@ -116,6 +122,8 @@ interface VirtualizedBlockListProps {
   expandedBlocks: Set<number>;
   onToggleExpand: (index: number) => void;
   renderAgentLink?: (agentId: string) => ReactNode;
+  rowBadge?: (entry: Entry) => ReactNode;
+  renderText?: (text: string) => ReactNode;
 }
 
 function VirtualizedBlockList({
@@ -123,6 +131,8 @@ function VirtualizedBlockList({
   expandedBlocks,
   onToggleExpand,
   renderAgentLink,
+  rowBadge,
+  renderText,
 }: VirtualizedBlockListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
 
@@ -172,6 +182,8 @@ function VirtualizedBlockList({
               isExpanded={expandedBlocks.has(virtualItem.index)}
               onToggle={() => onToggleExpand(virtualItem.index)}
               renderAgentLink={renderAgentLink}
+              rowBadge={rowBadge}
+              renderText={renderText}
             />
           </div>
         ))}
@@ -185,15 +197,22 @@ interface BlockRowProps {
   isExpanded: boolean;
   onToggle: () => void;
   renderAgentLink?: (agentId: string) => ReactNode;
+  rowBadge?: (entry: Entry) => ReactNode;
+  renderText?: (text: string) => ReactNode;
 }
 
-function BlockRow({ entry, isExpanded, onToggle, renderAgentLink }: BlockRowProps) {
+/** `text` as the viewer's caller renders it, or as it is. */
+type TextRenderer = (text: string) => ReactNode;
+const plainText: TextRenderer = (text) => text;
+
+function BlockRow({ entry, isExpanded, onToggle, renderAgentLink, rowBadge, renderText = plainText }: BlockRowProps) {
   const summary = getBlockSummary(entry);
   const typeLabel = getTypeLabel(entry);
   // The column fits most labels; a longer one ends in an ellipsis, with the tool's full name on hover.
   const typeTitle = entry.kind === "tool" ? entry.tool : undefined;
   const typeColor = getTypeColor(entry);
   const agentId = entry.kind === "tool" ? entry.agentId : undefined;
+  const badge = rowBadge?.(entry);
 
   if (!isExpanded) {
     // The toggle is a real button for keyboard users; the agent link sits beside it, not inside it.
@@ -215,13 +234,14 @@ function BlockRow({ entry, isExpanded, onToggle, renderAgentLink }: BlockRowProp
           </span>
           <span className="truncate text-muted-foreground">{summary}</span>
         </button>
+        {badge != null && <span className="ml-auto shrink-0">{badge}</span>}
         {agentId && renderAgentLink && (
-          <span className="ml-auto shrink-0">
+          <span className={`${badge == null ? "ml-auto " : ""}shrink-0`}>
             {renderAgentLink(agentId)}
           </span>
         )}
         {agentId && !renderAgentLink && (
-          <span className="ml-auto shrink-0 font-mono text-xs text-primary">
+          <span className={`${badge == null ? "ml-auto " : ""}shrink-0 font-mono text-xs text-primary`}>
             {formatSessionId(agentId)}
           </span>
         )}
@@ -246,32 +266,33 @@ function BlockRow({ entry, isExpanded, onToggle, renderAgentLink }: BlockRowProp
           {typeLabel}
         </span>
         <span className="truncate text-muted-foreground">{summary}</span>
+        {badge != null && <span className="ml-auto shrink-0">{badge}</span>}
       </button>
       <div
         className="overflow-auto bg-muted/25 p-4"
         style={{ maxHeight: "50vh" }}
       >
-        <BlockContent entry={entry} />
+        <BlockContent entry={entry} renderText={renderText} />
       </div>
     </div>
   );
 }
 
-function BlockContent({ entry }: { entry: Entry }) {
+function BlockContent({ entry, renderText }: { entry: Entry; renderText: TextRenderer }) {
   if (entry.kind === "tool") {
     return (
       <div className="space-y-2 font-mono text-xs">
         <div>
           <div className="mb-1 text-muted-foreground">Input:</div>
           <pre className="whitespace-pre-wrap break-all text-foreground">
-            {JSON.stringify(entry.input, null, 2)}
+            {renderText(JSON.stringify(entry.input, null, 2))}
           </pre>
         </div>
         {entry.result !== undefined && (
           <div>
             <div className="mb-1 text-muted-foreground">Result:</div>
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all text-foreground">
-              {entry.result}
+              {renderText(entry.result)}
             </pre>
           </div>
         )}
@@ -281,7 +302,7 @@ function BlockContent({ entry }: { entry: Entry }) {
 
   return (
     <pre className="whitespace-pre-wrap break-words font-mono text-xs text-foreground">
-      {entryText(entry)}
+      {renderText(entryText(entry))}
     </pre>
   );
 }

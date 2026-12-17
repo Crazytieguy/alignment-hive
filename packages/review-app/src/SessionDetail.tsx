@@ -1,16 +1,20 @@
 // The upload preview of one session or one of its agents, sanitized as it would upload: transcript,
 // request records, the agent and workflow-run sidebar, and Upload and Exclude.
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "./trpc";
+import { RedactionSummary } from "./RedactionSummary";
+import { highlightRedactions } from "./redaction-highlight";
 import { Alert, SessionViewer, Button, formatSessionId } from "@alignment-hive/ui";
 import {
+  countRedactionsByRule,
   isRequestType,
   readTranscript,
   toRecord,
   // Shared status rules — the exclusion veto is privacy-critical and must match the CLI exactly.
   canExclude,
   canUpload,
+  type Entry,
 } from "@alignment-hive/session-data";
 import {
   StatusBadge,
@@ -31,8 +35,14 @@ import {
 function parseUpload(uploadRecords: Array<unknown>) {
   const records = uploadRecords.flatMap((r) => toRecord(r) ?? []);
   const requests = records.filter((r) => isRequestType(r.type)).map((r) => r.data);
-  const kb = Math.round(requests.reduce((n, r) => n + JSON.stringify(r).length, 0) / 1024);
-  return { entries: readTranscript(records).entries, requests, kb };
+  return { entries: readTranscript(records).entries, requests };
+}
+
+/** Per-rule totals over `counts`, most first, as countRedactionsByRule sorts them. */
+function sumByRule(counts: Array<Map<string, number>>): Record<string, number> {
+  const total = new Map<string, number>();
+  for (const m of counts) for (const [rule, n] of m) total.set(rule, (total.get(rule) ?? 0) + n);
+  return Object.fromEntries([...total].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)));
 }
 
 /** A blob's message role (a blob has no timestamp). */
@@ -42,26 +52,63 @@ function messageRole(r: Record<string, unknown>): string {
 }
 
 /** One request record, rendered as JSON only once opened: some run to tens of kilobytes. */
-function RequestRecord({ record }: { record: Record<string, unknown> }) {
+/**
+ * "N redacted" for a row or request record with redaction counts `counts`: with a rule filter on,
+ * that rule's markers, the total on hover; otherwise the total. Nothing when the count is 0.
+ */
+function RedactionBadge({ counts, rule }: { counts?: Map<string, number>; rule?: string }) {
+  const total = counts ? [...counts.values()].reduce((a, b) => a + b, 0) : 0;
+  const n = rule ? (counts?.get(rule) ?? 0) : total;
+  if (n === 0) return null;
+  return (
+    <span title={rule ? `${total} redacted here in all` : undefined} className="font-mono text-xs text-muted-foreground">
+      {n} redacted
+    </span>
+  );
+}
+
+function RequestRecord({
+  record,
+  counts,
+  rule,
+}: {
+  record: Record<string, unknown>;
+  counts: Map<string, number>;
+  rule?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary className="cursor-pointer font-mono text-xs text-muted-foreground hover:text-foreground">
         {String(record.type)} {typeof record.timestamp === "string" ? record.timestamp : messageRole(record)}
+        <span className="float-right pr-1">
+          <RedactionBadge counts={counts} rule={rule} />
+        </span>
       </summary>
       {open && (
         <pre className="mt-1 max-h-96 overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-2 text-[10px] leading-snug">
-          {JSON.stringify(record, null, 2)}
+          {highlightRedactions(JSON.stringify(record, null, 2), rule)}
         </pre>
       )}
     </details>
   );
 }
 
-function RequestRecords({ records, kb }: { records: Array<Record<string, unknown>>; kb: number }) {
+/** The request records shown, each with its own redaction counts (`counts[i]` is `records[i]`'s). */
+function RequestRecords({
+  records,
+  counts,
+  rule,
+}: {
+  records: Array<Record<string, unknown>>;
+  counts: Array<Map<string, number>>;
+  rule?: string;
+}) {
+  const kb = useMemo(() => Math.round(records.reduce((n, r) => n + JSON.stringify(r).length, 0) / 1024), [records]);
   if (records.length === 0) return null;
   return (
-    <details className="mt-4 min-w-0 rounded-lg border border-border bg-card p-4">
+    // Open with a rule filter on, so its records' badges show; the records themselves stay closed.
+    <details open={rule !== undefined} className="mt-4 min-w-0 rounded-lg border border-border bg-card p-4">
       <summary className="cursor-pointer text-sm font-medium text-foreground">
         Request context to upload ({records.length} records, {kb.toLocaleString()} KB)
       </summary>
@@ -71,7 +118,7 @@ function RequestRecords({ records, kb }: { records: Array<Record<string, unknown
       </p>
       <div className="mt-2 space-y-1">
         {records.map((r, i) => (
-          <RequestRecord key={i} record={r} />
+          <RequestRecord key={i} record={r} counts={counts[i]} rule={rule} />
         ))}
       </div>
     </details>
@@ -249,7 +296,59 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
 
   const rawEntries = viewingAgentId ? agentQuery.data?.entries : data?.entries;
   const parsed = useMemo(() => (rawEntries ? parseUpload(rawEntries) : undefined), [rawEntries]);
-  const entries = parsed?.entries;
+  const displayId = viewingAgent ? viewingAgent.sessionId : sessionId;
+
+  // Each entry's and request record's own redaction counts, for the row badges and the rule filter.
+  const redactionsIn = useMemo(
+    () =>
+      parsed && {
+        entries: new Map(parsed.entries.map((e) => [e.n, countRedactionsByRule([e])])),
+        requests: parsed.requests.map((r) => countRedactionsByRule([r])),
+      },
+    [parsed],
+  );
+  // The chips count what the preview shows: the upload also carries copies the transcript view leaves out.
+  const redactions = useMemo(
+    () => redactionsIn && sumByRule([...redactionsIn.entries.values(), ...redactionsIn.requests]),
+    [redactionsIn],
+  );
+  // The server counts the whole upload, which also carries copies the transcript view leaves out
+  // (the same response, so the same content): what it counts beyond the preview, by rule.
+  const uploadRedactions = viewingAgentId ? agentQuery.data?.redactions : data?.redactions;
+  const notShown = useMemo(() => {
+    if (!uploadRedactions || !redactions) return {};
+    const extra = Object.entries(uploadRedactions).flatMap(([r, n]): Array<[string, number]> => {
+      const more = n - (redactions[r] ?? 0);
+      return more > 0 ? [[r, more]] : [];
+    });
+    return Object.fromEntries(extra.sort(([a, x], [b, y]) => y - x || a.localeCompare(b)));
+  }, [uploadRedactions, redactions]);
+  // The rule filter belongs to the transcript it was picked on: opening another one clears it.
+  const [ruleFilter, setRuleFilter] = useState<{ displayId: string; rule: string }>();
+  const rule = ruleFilter?.displayId === displayId ? ruleFilter.rule : undefined;
+  const { entries, requests, requestCounts } = useMemo(() => {
+    if (!parsed || !redactionsIn) return {};
+    if (!rule) return { entries: parsed.entries, requests: parsed.requests, requestCounts: redactionsIn.requests };
+    const kept = parsed.requests.flatMap((_, i) => (redactionsIn.requests[i].has(rule) ? [i] : []));
+    return {
+      entries: parsed.entries.filter((e) => redactionsIn.entries.get(e.n)?.has(rule)),
+      requests: kept.map((i) => parsed.requests[i]),
+      requestCounts: kept.map((i) => redactionsIn.requests[i]),
+    };
+  }, [rule, parsed, redactionsIn]);
+  // With a rule filter on: how many of its markers are in the entries and request records shown.
+  const matches = useMemo(() => {
+    if (!rule || !redactionsIn || !entries || !requests) return undefined;
+    const sum = (counts: Array<Map<string, number> | undefined>) => counts.reduce((n, m) => n + (m?.get(rule) ?? 0), 0);
+    return {
+      entries: entries.length,
+      entryMarkers: sum(entries.map((e) => redactionsIn.entries.get(e.n))),
+      requests: requests.length,
+      requestMarkers: sum(redactionsIn.requests),
+    };
+  }, [rule, redactionsIn, entries, requests]);
+  const renderText = useCallback((text: string) => highlightRedactions(text, rule), [rule]);
+  const rowBadge = (entry: Entry) => <RedactionBadge counts={redactionsIn?.entries.get(entry.n)} rule={rule} />;
 
   if (isLoading) {
     return (
@@ -286,7 +385,6 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
     );
   };
 
-  const displayId = viewingAgent ? viewingAgent.sessionId : sessionId;
   const hasSidebar = data.agents.length > 0 || data.workflowRuns.length > 0 || viewingAgent;
   const id = shortId(sessionId);
 
@@ -328,14 +426,29 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
       <Alert variant="warning">
         This shows the sanitized version that would be uploaded. Verify that no secrets or sensitive data remain.
       </Alert>
+      {redactions && (
+        <RedactionSummary
+          redactions={redactions}
+          notShown={notShown}
+          selected={rule}
+          onSelect={(r) => setRuleFilter(r ? { displayId, rule: r } : undefined)}
+          matches={matches}
+        />
+      )}
 
       <div className={`grid gap-4 ${hasSidebar ? "lg:grid-cols-[1fr_300px]" : ""}`}>
         <div>
           {entries ? (
             // Keyed so switching agents starts collapsed at the top instead of keeping the last one's rows open.
             <>
-              <SessionViewer key={displayId} entries={entries} renderAgentLink={renderAgentLink} />
-              <RequestRecords key={`requests-${displayId}`} records={parsed!.requests} kb={parsed!.kb} />
+              <SessionViewer
+                key={`${displayId}-${rule ?? ""}`}
+                entries={entries}
+                renderAgentLink={renderAgentLink}
+                rowBadge={rowBadge}
+                renderText={renderText}
+              />
+              <RequestRecords key={`requests-${displayId}-${rule ?? ""}`} records={requests!} counts={requestCounts!} rule={rule} />
             </>
           ) : agentQuery.error ? (
             <div className="flex h-96 items-center justify-center text-destructive">

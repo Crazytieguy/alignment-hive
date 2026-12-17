@@ -14,3 +14,4 @@ export * from './schemas';
 export * from './consent-windows';
 export * from './workflow-run';
 export * from './session-status';
+export * from './redaction-summary';

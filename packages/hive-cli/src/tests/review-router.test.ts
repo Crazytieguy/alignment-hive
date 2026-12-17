@@ -192,6 +192,8 @@ describe('sessions.content', () => {
     expect(agent.messageCount).toBe(agent.entries.length);
     expect(JSON.stringify(agent.entries)).toContain('inspect [REDACTED:');
     expect(JSON.stringify(agent.entries)).not.toContain(TOKEN);
+    expect(agent.redactions).toEqual({ 'github-pat': 1 });
+    expect((await caller().sessions.content({ sessionId: 'p1' })).redactions).toEqual({});
 
     const { blob } = await caller().sessions.workflowRun({ sessionId: 'p1', runId: 'wf_r1' });
     expect(blob).toMatchObject({ runId: 'wf_r1', workflowName: 'review' });
