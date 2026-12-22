@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { trpc } from "./trpc";
 import { Alert, SessionViewer, Button, formatSessionId } from "@alignment-hive/ui";
+import { hive } from "../../hive-cli/src/lib/messages";
 import {
   isRequestType,
   readTranscript,
@@ -303,7 +304,13 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => uploadMutation.mutate(sessionId)}
+                onClick={() => {
+                  if (data.hold) {
+                    const { about, question } = hive.policy.overrideConfirm(data.hold);
+                    if (!window.confirm(`${about}\n\n${question}`)) return;
+                  }
+                  uploadMutation.mutate({ sessionId, overrideHold: data.hold !== null });
+                }}
                 disabled={uploading || excluding}
                 aria-label={`Upload session ${id} now`}
               >
@@ -325,6 +332,11 @@ export function SessionDetail({ sessionId, viewingAgentId, onBack, onSelectAgent
           </div>
         )}
       </div>
+      {!viewingAgent && data.hold && data.status.type !== "pending" && (
+        <Alert variant="warning">
+          {hive.policy.why(data.hold)}. {hive.policy.whyOverride(data.hold)}
+        </Alert>
+      )}
       <Alert variant="warning">
         This shows the sanitized version that would be uploaded. Verify that no secrets or sensitive data remain.
       </Alert>

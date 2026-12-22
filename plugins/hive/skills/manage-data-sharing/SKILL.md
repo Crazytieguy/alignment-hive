@@ -49,7 +49,13 @@ Provide the context needed to decide: this grants read access to all files and h
 - If accepted: provide `https://github.com/apps/alignment-hive/installations/new`. Mention existing access can be managed at `https://github.com/settings/installations`.
 - If declined: create the `repo-linking-declined` marker in the State dir (`mkdir -p <state dir> && touch <state dir>/repo-linking-declined`).
 
-### Step 4: Summary
+### Step 4: Upload policy
+
+**When:** The user asks to share only some kinds of sessions, or about their upload policy. Don't offer it otherwise: it is experimental.
+
+`hive upload policy --help` says what it does. Agree on the wording with the user, then run `hive upload policy set "<text>"`. Turning it on, changing an existing policy, removing it, and sending a session it holds are the user's own to confirm: give them the command to run in their terminal, and don't look for a way around that.
+
+### Step 5: Summary
 
 After all steps, briefly summarize what was set up. If sharing was enabled, mention:
 - `hive upload review` opens a local web UI to preview pending uploads

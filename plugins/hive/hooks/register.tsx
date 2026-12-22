@@ -5,6 +5,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, RenderSurface } from 'claude-code'
 
 import { cli, hive } from './cli'
+import { JUDGE_MODELS, judgeUploads } from './judge'
 import { noticeBand, noticeLabel } from './notice-band'
 import type { Notice, NoticeAction } from './notice-band'
 import { REMEMBER_DESCRIPTION, answerRecallTool, drawRecalled, endRecallTurn, onPromptStored, readWithRecall, remember, submitWithRecall, warm } from './recall'
@@ -201,6 +202,8 @@ function warmLater($: EngineInterface, recallModel: string): void {
 
 export const register: Register = (on, options) => {
   const recallModel = String(options.recallModel ?? 'auto')
+  // The experimental upload judge (judge.tsx): off unless the person names a model.
+  const judgeModel = String(options.uploadJudgeModel ?? 'off')
   // Recall's two parts, each its own option: the tool (`recall`) and automatic recall (`automaticRecall`).
   const mode = { isTool: options.recall === true, isAuto: options.automaticRecall === true }
   const isRecallOn = mode.isTool || mode.isAuto
@@ -216,6 +219,8 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: 'remember', description: REMEMBER_DESCRIPTION, argumentHint: '<note>', immediate: true }).catch(() => undefined)
     // While recall is on, a warm follows the notices: its CLI call waits for theirs, which may download the CLI first.
     inBackground(refresh($).finally(() => isRecallOn && warmLater($, recallModel)))
+    // From a timer: the judge never holds the start up.
+    if (JUDGE_MODELS.includes(judgeModel)) $.clock.after(0, () => void judgeUploads($, judgeModel).catch(() => undefined))
     return started
   })
 

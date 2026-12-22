@@ -5,6 +5,7 @@ import { resolveProjectConsent } from '../lib/convex';
 import { hive } from '../lib/messages';
 import { colors, printInfo, printWarning } from '../lib/output';
 import { computeSessionStatus } from '../lib/session-state';
+import { holdsOf } from '../lib/upload-policy';
 import { getSnoozeUntil } from '../lib/snooze';
 import { loadConsentWindows, loadSessionStateWithMigrations, summarizeSessions } from '../lib/upload-session';
 import type { SessionStatus } from '@alignment-hive/session-data';
@@ -49,20 +50,27 @@ export async function uploadList(args: Array<string>): Promise<number> {
   const statusCtx = { ...state, consentMtime, snoozeUntil, consentWindows };
   const statuses = state.parentSessions.map((session) => computeSessionStatus(session, statusCtx));
   const listed = showAll ? state.parentSessions : state.parentSessions.filter((_, i) => awaitsReview(statuses[i]));
-  const visible = await summarizeSessions({ ...state, parentSessions: listed }, statusCtx);
+  const holds = await holdsOf(
+    stateDir,
+    state.parentSessions.map((session) => session.sessionId),
+  );
+  const visible = await summarizeSessions({ ...state, parentSessions: listed }, statusCtx, undefined, holds);
 
+  // A held session's label says why.
+  const statusWidth = holds.size > 0 ? 34 : 24;
   if (visible.length > 0) {
-    console.log(`${'ID'.padEnd(10)} ${'DATE'.padEnd(12)} ${'STATUS'.padEnd(24)} SUMMARY`);
-    console.log(`${'─'.repeat(10)} ${'─'.repeat(12)} ${'─'.repeat(24)} ${'─'.repeat(40)}`);
+    console.log(`${'ID'.padEnd(10)} ${'DATE'.padEnd(12)} ${'STATUS'.padEnd(statusWidth)} SUMMARY`);
+    console.log(`${'─'.repeat(10)} ${'─'.repeat(12)} ${'─'.repeat(statusWidth)} ${'─'.repeat(40)}`);
   }
-  for (const { session, status, partialUpload, statusLabel, summary } of visible) {
-    const color = getStatusColor(status, partialUpload);
-    const label = statusLabel.padEnd(24);
+  for (const { session, status, partialUpload, statusLabel, hold, summary } of visible) {
+    const color = getStatusColor(status, partialUpload || hold !== null);
+    const label = statusLabel.padEnd(statusWidth);
     const coloredStatus = color === 'default' ? label : colors[color](label);
     const shown = summary.length > SUMMARY_WIDTH ? `${summary.slice(0, SUMMARY_WIDTH - 1)}…` : summary;
     console.log(
       `${session.sessionId.slice(0, 8).padEnd(10)} ${session.mtime.toLocaleDateString().padEnd(12)} ${coloredStatus} ${shown}`,
     );
+    if (hold?.detail) console.log(`${' '.repeat(11)}${hive.policy.why(hold)}`);
   }
 
   const counts: Record<Exclude<SessionStatus['type'], 'snoozed'>, number> = {
@@ -76,7 +84,12 @@ export async function uploadList(args: Array<string>): Promise<number> {
   const parts = Object.entries(counts)
     .filter(([, n]) => n > 0)
     .map(([name, n]) => `${n} ${name}`);
+  const heldNow = visible.filter((row) => row.hold && row.status.type !== 'pending').length;
   if (visible.length > 0) console.log('');
+  if (heldNow > 0) {
+    printInfo(hive.policy.skippedHeld(heldNow));
+    printInfo(hive.policy.listOverride);
+  }
   console.log(
     visible.length === statuses.length
       ? hive.upload.listTotal(statuses.length, parts.join(', '))

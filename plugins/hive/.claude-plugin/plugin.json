@@ -22,6 +22,13 @@
       "description": "auto: GPT-6.2 Sol when model-router provides it, else Sonnet (finds less, and uses your Claude usage)",
       "options": ["auto", "sonnet", "gpt-6.2-sol", "gpt-6.2-sol-fast"],
       "default": "auto"
+    },
+    "uploadJudgeModel": {
+      "type": "string",
+      "title": "Upload judge model (experimental)",
+      "description": "Which Claude model reads an outline of each session against this project's upload policy, on your Claude usage, to recommend whether to upload it. You confirm every upload. Does nothing until you turn a policy on: hive upload policy --help",
+      "options": ["off", "haiku", "sonnet"],
+      "default": "off"
     }
   }
 }

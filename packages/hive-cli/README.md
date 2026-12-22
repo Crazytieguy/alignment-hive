@@ -10,6 +10,19 @@ Before committing, `bun run --filter '@alignment-hive/hive-cli' test` and `bun r
 
 User-facing strings (CLI output, errors, help) live in `src/lib/messages.ts`.
 
+## Upload Policy
+
+`hive upload policy` is an opt-in, experimental gate on automatic uploads. It only ever adds a condition to the existing rules (consent, exclusions, review window, snooze).
+
+- **State** (`src/lib/upload-policy.ts`): once `upload-policy.json` exists in the project's state dir, no session of that project uploads automatically. An `upload` verdict is a recommendation that a person confirms, and no setting changes that: passing `experiments/upload-judge` is needed before automatic uploads are considered, and is not enough. They also need their own decision, with the maintainers, on what an outline hides from any judge.
+- **Judging** (`src/commands/upload-judge.ts`, `src/lib/judge-input.ts`): `next` prints a prompt and a one-time ticket, the hive plugin's `hooks/judge.tsx` puts the prompt to the model, and `record` takes the reply for that ticket. The prompt and the content digests a verdict records come from the same read of what an upload would send.
+- **`!` shell commands**: a session whose upload holds one, or its output, is held for the person without a model call, in the main session or an agent. The judge could not see them, and showing them would send a model something the disclosure does not name, for a benefit nobody has measured. The cost: people who use `!` often review more sessions, and a session that only quotes the `<bash-input>` markup is held too. To be looked at again after an evaluation and with explicit disclosure.
+- **Sending** (`src/lib/upload-session.ts`): a person who confirms a recommended session relies on the judge, so each transfer checks that the bytes it is about to send are the ones judged, and each save that the policy and verdict still stand. A person who overrides any other hold decides alone.
+- **What asks for attention**: the start notice counts sessions a person has to decide (one the judge recommends, `ask`, a rule's `ask` such as `!` commands or size, a judge that failed) and names those not judged yet. It leaves out `exclude` answers: the policy already decided. They stay in `hive upload list` and the review page with the judge's reason, and can be sent from there after a confirmation, since a judge can be wrong.
+- **A person's part** (`src/lib/person.ts`): enabling, changing or removing a policy and sending a held session ask at a terminal; the review page asks in the browser. That stops an agent from running the command, and no more: one that sets out to can unset `CLAUDECODE`, call the review page's server or write the state files, as it can already upload with the person's login.
+
+[`experiments/upload-judge`](../../experiments/upload-judge/README.md) holds synthetic sessions to measure a judge on. None has been measured yet.
+
 ## Local Transcript Inspection
 
 `hive local` (`sessions`, `outline`, `show`, `grep`) reads local Claude Code transcripts without changing sharing settings or the transcript-directory registry. Its one help page, `localHelp` in `src/lib/messages.ts`, is the reference.

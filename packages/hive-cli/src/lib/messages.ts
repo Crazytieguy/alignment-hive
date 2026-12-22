@@ -3,6 +3,7 @@
 
 import type { GitUpstream } from '../debrief/git';
 import type { FIXED_SECTIONS } from '../debrief/parse';
+import type { HoldReason, SessionHold } from './upload-policy';
 
 /** Read lazily: the dev binary loads ALIGNMENT_HIVE_URL from .env after this module is imported. */
 export function consentUrl(): string {
@@ -420,6 +421,18 @@ export const reviewCmd = {
 
 const NOT_AUTHENTICATED = 'Not authenticated. Run: curl -fsSL https://alignment-hive.com/install.sh | bash';
 
+/** Why an upload policy holds a session: in a sentence, and in a few words for a table. */
+const HOLDS: Record<HoldReason, { long: string; short: string }> = {
+  unjudged: { long: 'not judged yet', short: 'not judged' },
+  recommended: { long: 'the judge says the policy allows it, and you decide', short: 'judge says yes' },
+  ask: { long: 'the judge asks you to decide', short: 'needs you' },
+  exclude: { long: 'the judge says the policy forbids sharing it', short: 'policy says no' },
+  'judge-failed': { long: 'the judge gave no usable answer', short: 'judge failed' },
+  'policy-unreadable': { long: 'the policy file cannot be read', short: 'policy unreadable' },
+};
+const holdWords = (hold: SessionHold): string =>
+  `${HOLDS[hold.reason].long}${hold.detail ? `: ${hold.detail}` : ''}`;
+
 export const hive = {
   consent: {
     notAuthenticated: NOT_AUTHENTICATED,
@@ -505,6 +518,7 @@ export const hive = {
       "  status <id>         One session's sharing state as JSON",
       '  snooze [duration]   Pause automatic uploads (default: 24h, max: 7d)',
       '  snooze --clear      Cancel active snooze',
+      '  policy <sub>        Opt-in upload policy: hive upload policy --help',
     ].join('\n'),
     takesNoArguments: (sub: string, arg: string): string => `${sub} takes no arguments (got "${arg}")`,
     excludeTakesOne: 'exclude takes one session id or --all',
@@ -526,6 +540,98 @@ export const hive = {
     otherExcludedDuringUpload:
       'Another session was excluded during upload. Upload again to leave out its copied records.',
   },
+  // The opt-in upload policy (upload-policy.ts).
+  policy: {
+    usage: [
+      'Usage: hive upload policy <subcommand>',
+      '',
+      'An upload policy says in your own words which sessions may be shared. A Claude model reads an outline of each',
+      'session against it and recommends what to upload. Nothing uploads until you confirm it.',
+      '',
+      'Subcommands:',
+      '  set <text>|--file F  Write the policy. Nothing uploads automatically from then on',
+      '  enable               Read what judging sends to the model, and turn it on',
+      '  show                 The policy, and whether judging is on',
+      '  disable              Turn judging off; sessions stay held',
+      '  reset                Remove the policy: automatic uploads return to the plain 24-hour rule',
+      '',
+      'Changing a policy, enable and reset ask you to confirm at a terminal.',
+      'Judging also needs a model: "Upload judge model" for the hive plugin in /config.',
+    ].join('\n'),
+    missingSub: 'Missing policy subcommand',
+    unknownSub: (sub: string): string => `Unknown policy subcommand: ${sub}`,
+    needsTerminal: (command: string): string =>
+      `This needs you to confirm it yourself. In your own terminal, in this project, run: ${command}`,
+    nothingChanged: 'Nothing changed.',
+    noPolicy: 'No upload policy. Automatic uploads follow the plain 24-hour rule.',
+    policyTooLong: (max: number): string => `The policy is limited to ${max} characters.`,
+    policyEmpty: 'The policy is empty. Say what may be shared and what may not.',
+    updateConfirm: (text: string) => ({
+      about: `New policy: ${text}\n\nEvery session not yet uploaded, and not excluded by you, is judged again under it. None uploads until you confirm it. Uploaded sessions cannot be taken back.`,
+      question: 'Replace the policy?',
+    }),
+    saved: 'Policy saved. No session of this project uploads until you confirm it.',
+    savedNotOn: 'Judging is off, so nothing recommends which. Turn it on: hive upload policy enable',
+    enableNeedsPolicy: 'Write a policy first: hive upload policy set "<text>"',
+    /** DRAFT disclosure, for the maintainers to replace. A change in what it says needs a new DISCLOSURE_VERSION. */
+    enableConfirm: (text: string) => ({
+      about: [
+        `Your policy: ${text}`,
+        '',
+        '(Draft wording) If you turn judging on:',
+        '- For each session of this project that is ready to upload, the Claude model you chose for the hive plugin reads your policy and an outline of the session, with known secrets removed: what you typed, your answers and notes, reports automatic recall added from past sessions, what agents were asked, and how much else there is.',
+        '- A session with shell commands you ran with ! is not sent to the model. It waits for you.',
+        '- What the model reads goes wherever your Claude Code sends its own requests, and counts toward your usage. alignment-hive does not receive it.',
+        '- The model only recommends. No session of this project uploads until you confirm it, and the model cannot override your consent or exclusions.',
+        '- It does not see other tool results, replies, thinking or workflow runs, and it can be wrong. A session it recommends may hold something your policy forbids, so look before you confirm: an upload cannot be taken back.',
+      ].join('\n'),
+      question: 'Turn judging on?',
+    }),
+    enabled:
+      'Judging is on. The judge recommends, and nothing uploads until you confirm it. If you have not yet, pick its model: "Upload judge model" for the hive plugin in /config.',
+    disabled: 'Judging is off. Sessions stay held: review them with hive upload review.',
+    resetConfirm: {
+      about:
+        'This removes the policy and every judgment. The sessions it holds then upload automatically under the plain 24-hour rule, except those you excluded.',
+      question: 'Remove the policy?',
+    },
+    resetDone: 'Policy removed. Automatic uploads follow the plain 24-hour rule.',
+    show: (text: string, isOn: boolean): string => `Policy: ${text}\nJudging: ${isOn ? 'on' : 'off'}`,
+    unreadable: 'The policy file cannot be read, so automatic uploads are held. Write it again: hive upload policy set "<text>"',
+    held: (id: string, hold: SessionHold): string =>
+      `Session ${id} is held by your upload policy (${holdWords(hold)}).`,
+    stopped: (reason: string): string =>
+      reason === 'content-changed'
+        ? 'The session changed after it was judged, so it has to be judged again.'
+        : 'Your upload policy no longer allows this session.',
+    skippedHeld: (count: number): string =>
+      `${count} session${count === 1 ? '' : 's'} held by your upload policy. Review: hive upload review`,
+    /** Under a held session in the list, and on its page: why, in the judge's words where there are any. */
+    why: (hold: SessionHold): string => `Held by your upload policy: ${holdWords(hold)}`,
+    whyOverride: (hold: SessionHold): string =>
+      hold.reason === 'recommended'
+        ? 'The judge saw only an outline, so look before you upload it; you are asked to confirm.'
+        : 'You can still upload it; you are asked to confirm.',
+    listOverride: 'To upload a held session: hive upload send <id>',
+    listLabel: (hold: SessionHold): string => `held: ${HOLDS[hold.reason].short}`,
+    overrideConfirm: (hold: SessionHold) =>
+      hold.reason === 'recommended'
+        ? {
+            about: `The judge says your upload policy allows this session${hold.detail ? `: ${hold.detail}` : ''}. It saw only an outline and can be wrong. An upload goes to alignment-hive and cannot be taken back.`,
+            question: 'Upload it?',
+          }
+        : {
+            about: `Your upload policy holds this session (${holdWords(hold)}). An upload goes to alignment-hive and cannot be taken back.`,
+            question: 'Upload it anyway?',
+          },
+    judge: {
+      usage: 'Internal: hive upload judge next | record --ticket T --response R | fail --ticket T --reason R',
+      badCall: 'Malformed judge call',
+      notForAgents: 'The hive plugin runs this itself. A session it holds is for the person to decide: hive upload review',
+      oversized: 'too large for the judge to read',
+      shellCommand: 'it has shell commands run with !, which the judge is not shown',
+    },
+  },
   // The hive plugin's rows in the band above the prompt, from `hive notices`. Plain text: the band
   // draws the plugin's name and the buttons.
   notices: {
@@ -541,18 +647,34 @@ export const hive = {
     snoozed: (count: number): string =>
       `${count} session${count === 1 ? '' : 's'} ready to upload to alignment-hive · uploads snoozed`,
     // The time is the soonest pending session's: each uploads when its own review window closes.
-    pending: (count: number, timeStr: string): string =>
-      count === 1
-        ? `1 session pending upload to alignment-hive · uploads in ${timeStr}`
-        : `${count} sessions pending upload to alignment-hive · next in ${timeStr}`,
+    // `isHeld`: by an upload policy, each then waits for the person.
+    pending: (count: number, timeStr: string, isHeld: boolean): string =>
+      isHeld
+        ? `${count} session${count === 1 ? '' : 's'} pending · your upload policy applies ${count === 1 ? 'in' : 'to the next in'} ${timeStr}`
+        : count === 1
+          ? `1 session pending upload to alignment-hive · uploads in ${timeStr}`
+          : `${count} sessions pending upload to alignment-hive · next in ${timeStr}`,
     review: 'Review sessions',
+    /** Null when no held session needs the person: `exclude` answers are not counted. */
+    held: (held: Partial<Record<HoldReason, number>>): string | null => {
+      const sessions = (n: number) => `${n} session${n === 1 ? '' : 's'}`;
+      if (held['policy-unreadable']) return `your upload policy cannot be read, so ${sessions(held['policy-unreadable'])} cannot upload`;
+      const recommended = held.recommended ?? 0;
+      const undecided = recommended + (held.ask ?? 0) + (held['judge-failed'] ?? 0);
+      const unjudged = held.unjudged ?? 0;
+      if (undecided > 0) return `${sessions(undecided)} need${undecided === 1 ? 's' : ''} your decision to upload${recommended > 0 ? ` · the judge recommends ${recommended}` : ''}${unjudged > 0 ? ` · ${unjudged} not judged yet` : ''}`;
+      return unjudged > 0 ? `${sessions(unjudged)} held by your upload policy, not judged yet` : null;
+    },
     // This session's row, and `short`, its state in a few words for the desktop's footer label
     // (`hive: <short>`). The review window restarts on any change to the session, not only the
     // person's messages; "kept private" is the Keep private button's own word.
     thisSession: (
       state: 'pending' | 'ready' | 'excluded' | 'uploaded' | 'partial',
       hadPriorUpload: boolean,
+      isHeld: boolean,
     ): { text: string; short: string } => {
+      if (state === 'pending' && isHeld) return { text: 'this session uploads to alignment-hive only if you confirm it, by your upload policy', short: 'uploads if you confirm' };
+      if (state === 'ready' && isHeld) return { text: 'this session is held by your upload policy', short: 'held by policy' };
       if (state === 'pending') return { text: 'this session uploads to alignment-hive after 24h idle', short: 'uploads after 24h idle' };
       if (state === 'ready') return { text: 'this session is ready to upload to alignment-hive', short: 'ready to upload' };
       const word = state === 'excluded' ? 'kept private' : state === 'partial' ? 'partly uploaded' : 'uploaded';
