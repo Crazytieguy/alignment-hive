@@ -266,6 +266,10 @@ export function statePaths(stateDir: string) {
     uploadedSessions: join(stateDir, 'uploaded-sessions'),
     excludedSessions: join(stateDir, 'excluded-sessions'),
     startedUploads: join(stateDir, 'started-uploads'),
+    /** The opt-in upload policy (upload-policy.ts); absent for a project that never opted in. */
+    uploadPolicy: join(stateDir, 'upload-policy.json'),
+    /** What the judge decided per session, append-only (upload-policy.ts). */
+    uploadVerdicts: join(stateDir, 'upload-verdicts'),
     agentMigrationTs: join(stateDir, 'agent-upload-migration-ts'),
     workflowReopens: join(stateDir, 'workflow-reopens'),
     /** 0.2.1 and earlier: one reopen time shared by every workflow reopen; runWorkflowBackfill deletes it. */

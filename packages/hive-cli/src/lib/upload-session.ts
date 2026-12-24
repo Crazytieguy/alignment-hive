@@ -8,6 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
   WorkflowRunBlobSchema,
+  awaitsReview,
   chainStub,
   computeConsentWindows,
   countsAsLine,
@@ -37,7 +38,9 @@ import {
   runWorkflowBackfill,
 } from './session-state';
 import { extractCwds } from './transcript-discovery';
+import { checkPolicyStanding, checkSend, holdOf, loadVerdicts, readPolicy } from './upload-policy';
 import type { ProjectIds } from './config';
+import type { SessionHold } from './upload-policy';
 import type { Id } from '../../../web/convex/_generated/dataModel';
 import type { UploadRecord, WorkflowRunUpload } from './convex';
 import type { ConsentWindows, DiscoveredSession, DiscoveryCache, SessionState, StatusContext } from './session-state';
@@ -178,6 +181,8 @@ export interface SessionStatusFields {
   status: ReturnType<typeof computeSessionStatus>;
   partialUpload: boolean;
   statusLabel: string;
+  /** Why an upload policy keeps this session from automatic upload, or null. */
+  hold: SessionHold | null;
 }
 
 export interface SessionRow extends SessionStatusFields {
@@ -190,10 +195,15 @@ export function sessionStatusFields(
   session: DiscoveredSession,
   state: Pick<SessionState, 'uploadedMap' | 'startedMap'>,
   statusCtx: StatusContext,
+  holds?: ReadonlyMap<string, SessionHold>,
 ): SessionStatusFields {
   const status = computeSessionStatus(session, statusCtx);
   const partialUpload = hasIncompleteUpload(session.sessionId, state.uploadedMap, state.startedMap);
-  return { status, partialUpload, statusLabel: formatSessionStatus(status, partialUpload) };
+  const hold = awaitsReview(status) ? (holds?.get(session.sessionId) ?? null) : null;
+  const label = formatSessionStatus(status, partialUpload);
+  // Every session in its review window is unjudged; the label says so only once it would otherwise upload.
+  const isShown = hold !== null && !(status.type === 'pending' && hold.reason === 'unjudged');
+  return { status, partialUpload, statusLabel: isShown ? `${label} · ${hive.policy.listLabel(hold)}` : label, hold };
 }
 
 /**
@@ -204,11 +214,12 @@ export async function summarizeSessions(
   state: Pick<SessionState, 'parentSessions' | 'uploadedMap' | 'excludedSet' | 'startedMap'>,
   statusCtx: StatusContext,
   cache?: SummaryCache,
+  holds?: ReadonlyMap<string, SessionHold>,
 ): Promise<Array<SessionRow>> {
   const sorted = [...state.parentSessions].sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
   return mapBatched(sorted, SUMMARY_CONCURRENCY, async (session) => ({
     session,
-    ...sessionStatusFields(session, state, statusCtx),
+    ...sessionStatusFields(session, state, statusCtx, holds),
     summary: await (
       cache ? cachedSessionSummary(session, state.excludedSet, cache) : readSessionSummary(session, state.excludedSet)
     ).catch(() => ''),
@@ -233,6 +244,62 @@ function buildUploadContent(
   });
   const lines = [JSON.stringify(meta), ...sanitizedEntries.map((e) => JSON.stringify(e))];
   return `${lines.join('\n')}\n`;
+}
+
+/** Artifact keys: what an upload policy's verdict names the content it covers by (upload-policy.ts). */
+export const PARENT_KEY = 'parent';
+export const agentKey = (sessionId: string): string => `agent:${sessionId}`;
+export const runKey = (workflowRunId: string): string => `run:${workflowRunId}`;
+
+// The bytes of each artifact, built in one place for the upload and for the digest a verdict covers, so the
+// two cannot drift.
+const parentUploadContent = (parent: DiscoveredSession, read: SessionReadResult, checkoutId: string): string =>
+  buildUploadContent(read.sanitizedEntries, parent.sessionId, checkoutId, parent.mtime.toISOString());
+const agentUploadContent = (
+  agent: DiscoveredSession,
+  read: SessionReadResult,
+  checkoutId: string,
+  parentSessionId: string,
+): string =>
+  buildUploadContent(read.sanitizedEntries, agent.sessionId, checkoutId, agent.mtime.toISOString(), {
+    parentSessionId,
+    agentType: agent.agentType,
+    workflowRunId: agent.workflowRunId,
+  });
+const runUploadContent = (run: { blob: unknown }): string => JSON.stringify(run.blob);
+
+/** One thing an upload sends: its key, the exact content, and for an agent's transcript what to call the agent. */
+export interface UploadArtifact {
+  key: string;
+  content: string;
+  agent?: string;
+}
+
+/**
+ * Everything an upload of `session` would send now (parent first, its agents, its workflow runs), read, sanitized and
+ * built as the upload does it. The judge's prompt and the digests its verdict covers both come from this, so the
+ * judge never reads what the upload would leave out, such as records copied from a session the person excluded.
+ */
+export async function readUploadArtifacts(
+  opts: Pick<UploadOneOpts, 'session' | 'state' | 'transcriptsDirs' | 'checkoutId' | 'stateDir' | 'known'>,
+): Promise<Array<UploadArtifact>> {
+  const { session, checkoutId } = opts;
+  const excluded = await loadExcludedSessions(opts.stateDir);
+  const known = opts.known ?? new KnownValues();
+  const parentRead = await readAndSanitizeSession(session, excluded, known);
+  const artifacts: Array<UploadArtifact> = [{ key: PARENT_KEY, content: parentUploadContent(session, parentRead, checkoutId) }];
+  for (const agent of await findAgentsForParent(session, opts.state.agentsByParent, opts.transcriptsDirs, parentRead.cwds)) {
+    const read = await readAndSanitizeSession(agent, excluded, known, parentRead.cwds);
+    artifacts.push({
+      key: agentKey(agent.sessionId),
+      content: agentUploadContent(agent, read, checkoutId, session.sessionId),
+      agent: agent.agentType ?? agent.sessionId.slice(0, 8),
+    });
+  }
+  for (const run of await discoverWorkflowRuns(session, parentRead.cwds, undefined, known)) {
+    artifacts.push({ key: runKey(run.row.workflowRunId), content: runUploadContent(run) });
+  }
+  return artifacts;
 }
 
 /** Upload a file to a Convex storage URL. Returns the storageId. */
@@ -365,6 +432,46 @@ export interface UploadOneOpts {
   stateDir: string;
   /** The run's known secret values, shared by its sessions so each file is read once; default a fresh read. */
   known?: KnownValues;
+  /** The person confirmed sending this session, which their upload policy holds. Never set for a batch or the scheduled job. */
+  overrideHold?: boolean;
+}
+
+/** What a confirmed recommendation is checked against; absent where no policy applies or a person overrode a hold. */
+interface PolicyGate {
+  /** The policy and verdict still stand: a reason to stop, or null. */
+  standing: () => Promise<string | null>;
+  /** These exact bytes were recommended as artifact `key`: a reason to stop, or null. */
+  check: (key: string, content: string) => Promise<string | null>;
+}
+
+/**
+ * Open the policy gate for an upload, or say why it may not start: under a policy, never without a person. One who
+ * confirms a recommendation relies on it, so it has to hold for what is sent: read fresh here and again at every
+ * network write (see uploadParentWithAgents), so a policy edit or a changed file mid-upload stops the next write. One
+ * who overrides any other hold decides alone.
+ */
+async function openPolicyGate(
+  stateDir: string,
+  sessionId: string,
+  overrideHold: boolean,
+): Promise<{ gate: PolicyGate | null } | { error: string }> {
+  const policy = await readPolicy(stateDir);
+  const hold = holdOf(policy, (await loadVerdicts(stateDir)).get(sessionId));
+  if (!hold) return { gate: null };
+  if (!overrideHold) return { error: hive.policy.held(sessionId.slice(0, 8), hold) };
+  if (hold.reason !== 'recommended') return { gate: null };
+  return {
+    gate: {
+      standing: async () => {
+        const check = await checkPolicyStanding(stateDir, sessionId);
+        return check.ok ? null : hive.policy.stopped(check.reason);
+      },
+      check: async (key, content) => {
+        const check = await checkSend(stateDir, sessionId, key, content);
+        return check.ok ? null : hive.policy.stopped(check.reason);
+      },
+    },
+  };
 }
 
 /**
@@ -383,11 +490,21 @@ export async function uploadOneSession(opts: UploadOneOpts): Promise<UploadResul
   const excluded = await loadExcludedSessions(opts.stateDir);
   const veto = await uploadVeto(opts.stateDir, session.sessionId, excluded);
   if (veto) return { ok: false, error: veto };
+  const opened = await openPolicyGate(opts.stateDir, session.sessionId, opts.overrideHold === true);
+  if ('error' in opened) return { ok: false, error: opened.error };
   try {
     const known = opts.known ?? new KnownValues();
+    // Before anything is sent or recorded: a change in any part since the judgment leaves no partial upload, which
+    // could no longer be excluded.
+    if (opened.gate) {
+      for (const { key, content } of await readUploadArtifacts({ ...opts, known })) {
+        const stopped = await opened.gate.check(key, content);
+        if (stopped) return { ok: false, error: stopped };
+      }
+    }
     const parentRead = await readAndSanitizeSession(session, excluded, known);
     const agents = await findAgentsForParent(session, opts.state.agentsByParent, transcriptsDirs, parentRead.cwds);
-    return await uploadParentWithAgents({ ...opts, parent: session, parentRead, agents, excluded, known });
+    return await uploadParentWithAgents({ ...opts, parent: session, parentRead, agents, excluded, known, gate: opened.gate });
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -402,6 +519,7 @@ interface UploadParentOpts {
   checkoutId: string;
   ids: ProjectIds;
   stateDir: string;
+  gate: PolicyGate | null;
 }
 
 /**
@@ -438,13 +556,19 @@ class UploadVetoedError extends Error {}
  * reopen the parent, bounded by MAX_RUN_UPLOAD_ATTEMPTS). Backend failures throw.
  */
 async function uploadParentWithAgents(opts: UploadParentOpts): Promise<UploadResult> {
-  const { parent, parentRead, agents, excluded, known, checkoutId, ids, stateDir } = opts;
+  const { parent, parentRead, agents, excluded, known, checkoutId, ids, stateDir, gate } = opts;
   const assertNoVeto = async (): Promise<void> => {
     const reason = await uploadVeto(stateDir, parent.sessionId, excluded);
     if (reason) throw new UploadVetoedError(reason);
+    // The policy and its verdict, read fresh: an edit, a reset or a voided verdict stops the next backend save.
+    const stopped = await gate?.standing();
+    if (stopped) throw new UploadVetoedError(stopped);
   };
-  const send = async (url: string, content: string): Promise<Id<'_storage'>> => {
+  // `key` names the artifact (parent, agent:<id>, run:<id>): under a policy, these exact bytes must be what was judged.
+  const send = async (url: string, content: string, key: string): Promise<Id<'_storage'>> => {
     await assertNoVeto();
+    const stopped = await gate?.check(key, content);
+    if (stopped) throw new UploadVetoedError(stopped);
     return uploadToStorage(url, content);
   };
 
@@ -471,10 +595,7 @@ async function uploadParentWithAgents(opts: UploadParentOpts): Promise<UploadRes
   } catch {
     throw new Error('Failed to record upload start');
   }
-  const parentStorageId = await send(
-    parentUrl,
-    buildUploadContent(parentRead.sanitizedEntries, parent.sessionId, checkoutId, rawMtime),
-  );
+  const parentStorageId = await send(parentUrl, parentUploadContent(parent, parentRead, checkoutId), PARENT_KEY);
   // Before the first accessor-visible write. A write landing inside the remaining ms-scale
   // window loses the race, but the recorded veto still stops all future uploads.
   await assertNoVeto();
@@ -501,20 +622,10 @@ async function uploadParentWithAgents(opts: UploadParentOpts): Promise<UploadRes
         const url = urls[agent.sessionId];
         if (!url) throw new Error('No upload URL for agent');
         const agentRead = await readAndSanitizeSession(agent, excluded, known, parentRead.cwds);
-        const content = buildUploadContent(
-          agentRead.sanitizedEntries,
-          agent.sessionId,
-          checkoutId,
-          agent.mtime.toISOString(),
-          {
-            parentSessionId: parent.sessionId,
-            agentType: agent.agentType,
-            workflowRunId: agent.workflowRunId,
-          },
-        );
+        const content = agentUploadContent(agent, agentRead, checkoutId, parent.sessionId);
         return {
           sessionId: agent.sessionId,
-          storageId: await send(url, content),
+          storageId: await send(url, content, agentKey(agent.sessionId)),
           summary: agentRead.summary,
           lineCount: agentRead.lineCount,
           parentSessionId: parent.sessionId,
@@ -545,7 +656,7 @@ async function uploadParentWithAgents(opts: UploadParentOpts): Promise<UploadRes
         batch.map(async (run): Promise<WorkflowRunUpload> => {
           const url = urls[run.row.workflowRunId];
           if (!url) throw new Error('No upload URL for workflow run');
-          return { ...run.row, storageId: await send(url, JSON.stringify(run.blob)) };
+          return { ...run.row, storageId: await send(url, runUploadContent(run), runKey(run.row.workflowRunId)) };
         }),
       );
       await assertNoVeto();

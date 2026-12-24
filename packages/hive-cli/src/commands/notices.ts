@@ -86,6 +86,7 @@ async function notices(
       ...copy.thisSession(
         share.state === 'excludable' ? (share.isPending ? 'pending' : 'ready') : share.state,
         share.hadPriorUpload,
+        snapshot.holds.has(sessionId),
       ),
       // Partly uploaded sessions cannot be excluded: a state, no button.
       actions: share.state === 'excludable' ? [{ id: 'keep-private', label: copy.keepPrivate, kind: 'plugin' }] : [],
@@ -98,7 +99,7 @@ async function notices(
 /** The project's upload rows, shown until the person's first message: the upload decisions. */
 async function uploadRows(snapshot: Extract<SharingSnapshot, { kind: 'on' }>, stateDir: string): Promise<Array<Notice>> {
   const rows: Array<Notice> = [];
-  const { eligibleIds, pendingCount, earliestRemainingMs } = summarizeUploads(snapshot);
+  const { eligibleIds, held, pendingCount, isPendingHeld, earliestRemainingMs } = summarizeUploads(snapshot);
   const scheduledAt = eligibleIds.length > 0 && !snapshot.snoozeUntil ? await uploadScheduledAt(stateDir) : null;
   const review = { id: 'review', label: copy.review, kind: 'plugin' as const };
 
@@ -115,11 +116,16 @@ async function uploadRows(snapshot: Extract<SharingSnapshot, { kind: 'on' }>, st
   if (eligibleIds.length > 0 && snapshot.snoozeUntil) {
     rows.push({ id: 'snoozed', severity: 'info', text: copy.snoozed(eligibleIds.length), actions: [review], when: 'start' });
   }
+  // What a person has to act on, a recommended session too: nothing sends it without them. A session the judge says the policy forbids needs nothing from them, so it is left to
+  // `hive upload list` and the review page. One not judged yet is named: whether a model is chosen to judge it is the
+  // plugin's to know, not this command's, and nothing else would say that it waits.
+  const heldText = copy.held(held);
+  if (heldText !== null) rows.push({ id: 'held', severity: 'info', text: heldText, actions: [review], when: 'start' });
   if (pendingCount > 0) {
     rows.push({
       id: 'pending',
       severity: 'info',
-      text: copy.pending(pendingCount, formatRemaining(earliestRemainingMs)),
+      text: copy.pending(pendingCount, formatRemaining(earliestRemainingMs), isPendingHeld),
       actions: [review],
       when: 'start',
     });

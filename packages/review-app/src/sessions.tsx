@@ -12,7 +12,7 @@ export type ListResult = Awaited<ReturnType<typeof trpc.sessions.list.query>>;
 export type Session = ListResult["sessions"][number];
 export type Status = Session["status"];
 export type ContentResult = Awaited<ReturnType<typeof trpc.sessions.content.query>>;
-type StatusFields = Pick<Session, "status" | "partialUpload" | "statusLabel">;
+type StatusFields = Pick<Session, "status" | "partialUpload" | "statusLabel" | "hold">;
 
 export const sessionsKey = ["sessions"] as const;
 export const contentKey = (sessionId: string) => ["session-content", sessionId] as const;
@@ -33,7 +33,7 @@ export function errorMessage(err: unknown): string {
 function patchStatuses(queryClient: QueryClient, updates: Array<[string, StatusFields]>) {
   if (updates.length === 0) return;
   const byId = new Map(updates);
-  const pick = ({ status, partialUpload, statusLabel }: StatusFields) => ({ status, partialUpload, statusLabel });
+  const pick = ({ status, partialUpload, statusLabel, hold }: StatusFields) => ({ status, partialUpload, statusLabel, hold });
   queryClient.setQueryData<ListResult>(sessionsKey, (old) =>
     old && {
       ...old,
@@ -63,9 +63,9 @@ export function useInFlight(kind: "exclude" | "upload"): Set<string> {
   const keys = kind === "exclude" ? ["exclude", "exclude-many"] : ["upload"];
   const variables = useMutationState({
     filters: { status: "pending", predicate: (m) => keys.includes(m.options.mutationKey?.[0] as string) },
-    select: (m) => m.state.variables as string | Array<string> | undefined,
+    select: (m) => m.state.variables as string | Array<string> | { sessionId: string } | undefined,
   });
-  return new Set(variables.flatMap((v) => v ?? []));
+  return new Set(variables.flatMap((v) => (typeof v === "object" && "sessionId" in v ? v.sessionId : (v ?? []))));
 }
 
 export function useExclude() {
@@ -99,7 +99,7 @@ export function useExcludeMany() {
         queryClient,
         excluded.flatMap((r) =>
           r.status && r.statusLabel !== undefined
-            ? [[r.sessionId, { status: r.status, partialUpload: r.partialUpload ?? false, statusLabel: r.statusLabel }] as [string, StatusFields]]
+            ? [[r.sessionId, { status: r.status, partialUpload: r.partialUpload ?? false, statusLabel: r.statusLabel, hold: null }] as [string, StatusFields]]
             : [],
         ),
       );
@@ -126,8 +126,10 @@ export function useUpload() {
   const notify = useNotify();
   return useMutation({
     mutationKey: ["upload"],
-    mutationFn: (sessionId: string) => trpc.sessions.upload.mutate({ sessionId }),
-    onSuccess: (result, sessionId) => {
+    // `overrideHold`: the person confirmed uploading a session their upload policy holds.
+    mutationFn: ({ sessionId, overrideHold }: { sessionId: string; overrideHold?: boolean }) =>
+      trpc.sessions.upload.mutate({ sessionId, overrideHold }),
+    onSuccess: (result, { sessionId }) => {
       const id = shortId(sessionId);
       patchStatuses(queryClient, [[sessionId, result]]);
       notify("success", [result.alreadyUploaded ? hive.upload.alreadyUploaded(id) : hive.upload.uploadedSession(id)]);
@@ -173,19 +175,19 @@ function statusHint(status: Status, partialUpload: boolean): string {
   }
 }
 
-export function StatusBadge({ status, partialUpload, statusLabel }: StatusFields) {
-  // Color follows the shared status-color rule (a partial upload always reads as attention-needed
-  // yellow); the class map is presentation only.
+export function StatusBadge({ status, partialUpload, statusLabel, hold }: StatusFields) {
+  // Color follows the shared status-color rule (a partial upload, or a session an upload policy holds,
+  // always reads as attention-needed yellow); the class map is presentation only.
   const colorClasses = {
     green: "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300",
     blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300",
     yellow: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-300",
     default: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400",
   } as const;
-  const className = `inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${colorClasses[getStatusColor(status, partialUpload)]}`;
+  const className = `inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${colorClasses[getStatusColor(status, partialUpload || hold !== null)]}`;
 
   return (
-    <span className={className} title={statusHint(status, partialUpload)}>
+    <span className={className} title={hold && status.type !== "pending" ? hive.policy.why(hold) : statusHint(status, partialUpload)}>
       {statusLabel}
     </span>
   );

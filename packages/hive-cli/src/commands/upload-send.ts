@@ -14,10 +14,12 @@ import { hive } from '../lib/messages';
 import { printError, printInfo, printSuccess } from '../lib/output';
 import { withPidLock } from '../lib/pid-lock';
 import { lookupParentSession } from '../lib/session-lookup';
+import { confirmWithPerson } from '../lib/person';
 import { computeSessionStatus } from '../lib/session-state';
 import { clearUploadScheduled } from '../lib/sharing';
 import { getSnoozeUntil } from '../lib/snooze';
 import { loadConsentWindows, loadSessionStateWithMigrations, uploadOneSession } from '../lib/upload-session';
+import { holdsOf } from '../lib/upload-policy';
 import { KnownValues } from '../lib/known-values';
 
 const UPLOAD_CONCURRENCY = 5;
@@ -109,8 +111,8 @@ async function doUploadWork(
   const statusCtx = { ...state, consentMtime, snoozeUntil: null, consentWindows };
   // One read of the known secret values for the run; each session adds its cwds' files.
   const known = new KnownValues();
-  const upload = (session: (typeof parentSessions)[number]) =>
-    uploadOneSession({ session, state, statusCtx, transcriptsDirs, checkoutId, ids, stateDir, known });
+  const upload = (session: (typeof parentSessions)[number], overrideHold = false) =>
+    uploadOneSession({ session, state, statusCtx, transcriptsDirs, checkoutId, ids, stateDir, known, overrideHold });
 
   // Single session mode
   if (sessionPrefix !== undefined) {
@@ -120,8 +122,13 @@ async function doUploadWork(
       return 1;
     }
     const id = result.session.sessionId.slice(0, 8);
+    // A session the upload policy holds goes only if the person says so here, one session at a time.
+    const hold = canUpload(computeSessionStatus(result.session, statusCtx))
+      ? (await holdsOf(stateDir, [result.session.sessionId])).get(result.session.sessionId)
+      : undefined;
+    if (hold && !(await confirmWithPerson(hive.policy.overrideConfirm(hold), `hive upload send ${id}`))) return 1;
     printInfo(hive.upload.uploadingSession(id));
-    const uploadResult = await upload(result.session);
+    const uploadResult = await upload(result.session, hold !== undefined);
     if (!uploadResult.ok) {
       printError(hive.upload.uploadFailed(uploadResult.error));
       return 1;
@@ -137,11 +144,16 @@ async function doUploadWork(
 
   // Batch mode: the background job takes only ready sessions; a manual run also takes pending ones.
   const targetSet = targetSessionIds ? new Set(targetSessionIds) : null;
-  const candidates = parentSessions.filter((session) => {
+  const ready = parentSessions.filter((session) => {
     if (targetSet && !targetSet.has(session.sessionId)) return false;
     const status = computeSessionStatus(session, statusCtx);
     return isBackground ? isEligibleForAutoUpload(status) : canUpload(status);
   });
+  // Under an upload policy a batch takes nothing: each session waits for a person. Every upload checks that itself,
+  // so this only keeps a batch from reporting a refusal per held session.
+  const holds = await holdsOf(stateDir, ready.map((session) => session.sessionId));
+  const candidates = ready.filter((session) => !holds.has(session.sessionId));
+  if (holds.size > 0 && !isBackground) printInfo(hive.policy.skippedHeld(holds.size));
 
   if (candidates.length === 0) {
     printInfo(hive.upload.noSessionsToUpload);

@@ -12,6 +12,7 @@ import { buildSessionMeta } from './session-format';
 import { excludeSessionChecked, findAgentsForParent } from './session-state';
 import { getSnoozeUntil, setSnooze } from './snooze';
 import { parseDuration } from './time-filter';
+import { holdsOf } from './upload-policy';
 import {
   discoverWorkflowRuns,
   loadConsentWindows,
@@ -75,7 +76,12 @@ export function createReviewRouter(stateDir: string, cwd: string) {
   const loadState = async () => {
     const transcriptsDirs = await loadTranscriptsDirs(stateDir);
     const state = await loadSessionStateWithMigrations(stateDir, transcriptsDirs, cwd, discoveryCache);
-    return { ...state, transcriptsDirs };
+    // Holds read fresh with every state load, as statuses are: a policy edit shows at the next refetch.
+    const holds = await holdsOf(
+      stateDir,
+      state.parentSessions.map((p) => p.sessionId),
+    );
+    return { ...state, transcriptsDirs, holds };
   };
   type State = Awaited<ReturnType<typeof loadState>>;
 
@@ -102,7 +108,7 @@ export function createReviewRouter(stateDir: string, cwd: string) {
     session: DiscoveredSession,
     state: State,
     { consentMtime, snoozeUntil, consentWindows }: StatusInputs,
-  ) => sessionStatusFields(session, state, { ...state, consentMtime, snoozeUntil, consentWindows });
+  ) => sessionStatusFields(session, state, { ...state, consentMtime, snoozeUntil, consentWindows }, state.holds);
 
   const findSession = (state: State, sessionId: string): DiscoveredSession => {
     const session = state.sessionById.get(sessionId);
@@ -144,13 +150,14 @@ export function createReviewRouter(stateDir: string, cwd: string) {
       list: t.procedure.query(async () => {
         const [state, inputs] = await Promise.all([loadState(), statusInputs()]);
         const { consentError, ...statusCtx } = inputs;
-        const rows = await summarizeSessions(state, { ...state, ...statusCtx }, summaryCache);
-        const sessions = rows.map(({ session, status, partialUpload, statusLabel, summary }) => ({
+        const rows = await summarizeSessions(state, { ...state, ...statusCtx }, summaryCache, state.holds);
+        const sessions = rows.map(({ session, status, partialUpload, statusLabel, hold, summary }) => ({
           sessionId: session.sessionId,
           date: session.mtime.toISOString(),
           status,
           partialUpload,
           statusLabel,
+          hold,
           summary,
         }));
         return { sessions, snoozeUntil: inputs.snoozeUntil, ...(consentError !== undefined && { consentError }) };
@@ -244,7 +251,7 @@ export function createReviewRouter(stateDir: string, cwd: string) {
         return { results };
       }),
 
-      upload: t.procedure.input(sessionInput).mutation(async ({ input }) => {
+      upload: t.procedure.input(sessionInput.extend({ overrideHold: z.boolean().optional() })).mutation(async ({ input }) => {
         const [state, checkoutId, { consentMtime, ids }] = await Promise.all([
           loadState(),
           getOrCreateCheckoutId(stateDir),
@@ -265,6 +272,9 @@ export function createReviewRouter(stateDir: string, cwd: string) {
             checkoutId,
             ids,
             stateDir,
+            // The page asks the person first (SessionDetail.tsx); this server cannot tell their click from another
+            // local program's request (see person.ts).
+            overrideHold: input.overrideHold === true,
           }),
         );
         if (!result) throw new Error(hive.upload.uploadInProgress);

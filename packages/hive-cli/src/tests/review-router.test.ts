@@ -33,8 +33,10 @@ mockForFile('../lib/convex', realConvex, {
 mockForFile('../lib/auth', realAuth, { getAuthData: blocked('getAuthData') });
 
 const { createReviewRouter } = await import('../lib/review-router');
-const { statePaths } = await import('../lib/config');
+const { getOrCreateCheckoutId, statePaths } = await import('../lib/config');
 const { hive } = await import('../lib/messages');
+const { digestsOf, newPolicy, recordVerdict, writePolicy } = await import('../lib/upload-policy');
+const { readUploadArtifacts } = await import('../lib/upload-session');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TOKEN = 'ghp_1a2B3c4D5e6F7g8H9i0J1k2L3m4N5o6P7qRs';
@@ -71,6 +73,9 @@ async function writeTranscript(path: string, text: string): Promise<void> {
   await utimes(path, OLD, OLD);
 }
 
+const uploadedP3 = () =>
+  JSON.stringify({ sessionId: 'p3', rawMtime: OLD.toISOString(), uploadedAt: new Date().toISOString(), agentSessionIds: [] }) + '\n';
+
 const caller = () => createReviewRouter(stateDir, root).createCaller({});
 
 beforeAll(async () => {
@@ -90,15 +95,7 @@ beforeAll(async () => {
   );
   await writeTranscript(join(transcripts, 'p2.jsonl'), 'Second');
   await writeTranscript(join(transcripts, 'p3.jsonl'), 'Already up');
-  await writeFile(
-    statePaths(stateDir).uploadedSessions,
-    JSON.stringify({
-      sessionId: 'p3',
-      rawMtime: OLD.toISOString(),
-      uploadedAt: new Date().toISOString(),
-      agentSessionIds: [],
-    }) + '\n',
-  );
+  await writeFile(statePaths(stateDir).uploadedSessions, uploadedP3());
 });
 
 afterAll(async () => {
@@ -238,6 +235,52 @@ describe('sessions.upload', () => {
       expect(calls).toEqual([]);
     } finally {
       restore();
+    }
+  });
+
+  test('a session an upload policy holds is refused, unless the person chose to override', async () => {
+    await writePolicy(stateDir, newPolicy('Share nothing.'));
+    const { calls, restore } = captureUploads();
+    try {
+      const { sessions } = await caller().sessions.list();
+      expect(sessions.find((s) => s.sessionId === 'p2')!.hold).toEqual({ reason: 'unjudged' });
+      await expect(caller().sessions.upload({ sessionId: 'p2' })).rejects.toThrow('held by your upload policy');
+      expect(calls).toEqual([]);
+      await caller().sessions.upload({ sessionId: 'p2', overrideHold: true });
+      expect(calls).toContain('saveUploads');
+    } finally {
+      restore();
+      await rm(statePaths(stateDir).uploadPolicy, { force: true });
+      await writeFile(statePaths(stateDir).uploadedSessions, uploadedP3());
+    }
+  });
+
+  test.each([
+    ['exclude', 'exclude', 'held: policy says no'],
+    ['upload', 'recommended', 'held: judge says yes'],
+  ] as const)('a session the judge answered %s for is listed as held with the reason, and uploads only by the person', async (verdict, reason, label) => {
+    const policy = newPolicy('Share nothing.');
+    await writePolicy(stateDir, policy);
+    const session = { sessionId: 'p2', path: join(transcripts, 'p2.jsonl'), mtime: OLD };
+    const artifacts = digestsOf(
+      await readUploadArtifacts({ session, state: { agentsByParent: new Map() }, transcriptsDirs: [transcripts], checkoutId: await getOrCreateCheckoutId(stateDir), stateDir }),
+    );
+    await recordVerdict(stateDir, { sessionId: 'p2', verdict, reason: 'what the judge said', source: 'model', policyHash: policy.hash, digest: 'd', artifacts, hint: 'h' });
+    const { calls, restore } = captureUploads();
+    try {
+      const { sessions } = await caller().sessions.list();
+      const row = sessions.find((s) => s.sessionId === 'p2')!;
+      expect(row.hold).toEqual({ reason, detail: 'what the judge said' });
+      expect(row.statusLabel).toContain(label);
+      await expect(caller().sessions.upload({ sessionId: 'p2' })).rejects.toThrow('what the judge said');
+      expect(calls).toEqual([]);
+      await caller().sessions.upload({ sessionId: 'p2', overrideHold: true });
+      expect(calls).toContain('saveUploads');
+    } finally {
+      restore();
+      await rm(statePaths(stateDir).uploadPolicy, { force: true });
+      await rm(statePaths(stateDir).uploadVerdicts, { force: true, recursive: true });
+      await writeFile(statePaths(stateDir).uploadedSessions, uploadedP3());
     }
   });
 

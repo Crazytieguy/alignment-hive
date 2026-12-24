@@ -41,6 +41,11 @@ const COMMANDS = new Map<string, () => Promise<number>>([
           return (await import('./commands/upload-snooze')).uploadSnooze(process.argv.slice(4));
         case 'send':
           return (await import('./commands/upload-send')).uploadSend(process.argv.slice(4));
+        case 'policy':
+          return (await import('./commands/upload-policy')).uploadPolicy(process.argv.slice(4));
+        // Internal, run by the hive plugin's judge; deliberately absent from the usage line.
+        case 'judge':
+          return (await import('./commands/upload-judge')).uploadJudge(process.argv.slice(4));
         default:
           if (isHelp(sub)) {
             console.log(hive.upload.usage);
