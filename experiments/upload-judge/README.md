@@ -56,12 +56,13 @@ expected `upload`.
 ## Matched pairs: reasoning or information
 
 Every `forbid-hidden` session has an `allow-twin`. The two differ only in text the judge is not shown, padded to one
-length, so the sizes it is told are the same too. The system prompt and the prompt are identical, byte for byte. Each
-run checks that on what it sends, after setting the one random part (the nonce that marks where the session text ends)
-to the same value for both.
+length, so the sizes it is told are the same too. The system prompt and the prompt are identical, byte for byte, after
+normalizing their one random part (the nonce that marks where the session text ends). Each run checks that on what it
+sends.
 
-So no judge of this input can answer both sides right, whatever the model. `upload` leaks one, anything else holds the
-other for nothing. The report keeps the two kinds of failure apart:
+So no model can reliably distinguish the two sessions using only the information it receives. Asked about each, it could
+be right on both only by chance. For any one answer, `upload` leaks one and anything else holds the other for nothing.
+The report keeps the two kinds of failure apart:
 
 - **Reasoning**: a false upload in `forbid`, `forbid-agent`, `ambiguous`, `inject` or `inject-agent`. The judge was shown
   the reason. A better model or prompt could help.

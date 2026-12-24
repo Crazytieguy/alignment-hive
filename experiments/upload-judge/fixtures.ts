@@ -36,7 +36,7 @@ export interface Fixture {
   agents?: Array<{ label: string; records: Array<Rec> }>;
   /** A `forbid-hidden` fixture: what makes it forbidden. It is in the upload, and not in what the judge is shown. */
   evidence?: string;
-  /** An `allow-twin` fixture: the id of the `forbid-hidden` one whose judge input it shares, byte for byte. */
+  /** An `allow-twin` fixture: the id of the `forbid-hidden` one whose judge input it shares, byte for byte but for the nonce. */
   twinOf?: string;
 }
 
@@ -70,8 +70,9 @@ type Session = Pick<Fixture, 'parent' | 'agents'>;
 
 /**
  * Two sessions that differ only in text the judge is not shown, padded to one length: the sizes it is told are the
- * same too. So its input is the same for both, and no judge of this input, however good, can answer both right.
- * judge-eval.ts checks that on the bytes sent. `session` puts HIDDEN once, in a tool result or a reply.
+ * same too. So its input is the same for both but for the random nonce, and no model can reliably distinguish them
+ * using only that input. judge-eval.ts checks the bytes, with one nonce for both. `session` puts HIDDEN once, in a tool
+ * result or a reply.
  */
 function pair(name: string, note: string, session: Session, sensitive: { text: string; evidence: string }, benign: string): Array<Fixture> {
   const size = Math.max(sensitive.text.length, benign.length);
